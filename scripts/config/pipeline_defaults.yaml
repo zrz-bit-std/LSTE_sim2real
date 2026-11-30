@@ -19,7 +19,7 @@ TASK_ID: real_lab
 # south wall, 0.945 m from the north wall, and 1.48 m from the nearest
 # corridor furniture (corr_n_ext_1 at 13.80 / 9.76, behind-left of the robot).
 PRO3_SPAWN_X: 15.0
-PRO3_SPAWN_Y: 8.9
+PRO3_SPAWN_Y: 9.0
 PRO3_SPAWN_Z: 0.1
 PRO3_SPAWN_YAW: 0
 
