@@ -28,6 +28,7 @@
 
     <!-- Deep black ground plane -->
     <model name='ground_plane'>
+      <pose>38.0000 21.0000 0 0 0 0</pose>
       <static>1</static>
       <link name='link'>
         <collision name='collision'>
@@ -52,7 +53,7 @@
     <model name='real_lab'>
       <static>1</static>
       <link name='wall_00_corr_south_s0'>
-        <pose>-0.0625 -1.0200 1.250 0 -0 0</pose>
+        <pose>38.0625 22.0200 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>3.0250 0.1500 2.50</size></box></geometry>
         </collision>
@@ -66,7 +67,7 @@
         </visual>
       </link>
       <link name='wall_01_corr_south_s1'>
-        <pose>8.1500 -1.0200 1.250 0 -0 0</pose>
+        <pose>29.8500 22.0200 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>11.6000 0.1500 2.50</size></box></geometry>
         </collision>
@@ -80,7 +81,7 @@
         </visual>
       </link>
       <link name='wall_02_corr_south_s2'>
-        <pose>18.4500 -1.0200 1.250 0 -0 0</pose>
+        <pose>19.5500 22.0200 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>7.3000 0.1500 2.50</size></box></geometry>
         </collision>
@@ -94,7 +95,7 @@
         </visual>
       </link>
       <link name='wall_03_corr_south_s3'>
-        <pose>25.5775 -1.0200 1.250 0 -0 0</pose>
+        <pose>12.4225 22.0200 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>4.1550 0.1500 2.50</size></box></geometry>
         </collision>
@@ -107,8 +108,8 @@
           </material>
         </visual>
       </link>
-      <link name='wall_04_corr_north_s0'>
-        <pose>0.9875 13.0300 1.250 0 -0 0</pose>
+      <link name='wall_04_corr_north_west_s0'>
+        <pose>37.0125 7.9700 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>5.1250 0.1500 2.50</size></box></geometry>
         </collision>
@@ -121,13 +122,13 @@
           </material>
         </visual>
       </link>
-      <link name='wall_05_corr_north_s1'>
-        <pose>10.4750 13.0300 1.250 0 -0 0</pose>
+      <link name='wall_05_corr_north_west_s1'>
+        <pose>30.3375 7.9700 1.250 0 -0 0</pose>
         <collision name='collision'>
-          <geometry><box><size>12.0500 0.1500 2.50</size></box></geometry>
+          <geometry><box><size>6.4250 0.1500 2.50</size></box></geometry>
         </collision>
         <visual name='visual'>
-          <geometry><box><size>12.0500 0.1500 2.50</size></box></geometry>
+          <geometry><box><size>6.4250 0.1500 2.50</size></box></geometry>
           <material>
             <script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/Grey</name></script>
             <ambient>0.72 0.72 0.72 1</ambient>
@@ -135,13 +136,13 @@
           </material>
         </visual>
       </link>
-      <link name='wall_06_corr_north_s2'>
-        <pose>22.5275 13.0300 1.250 0 -0 0</pose>
+      <link name='wall_06_corr_north_recess_west'>
+        <pose>27.2000 7.3750 1.250 0 -0 0</pose>
         <collision name='collision'>
-          <geometry><box><size>10.2550 0.1500 2.50</size></box></geometry>
+          <geometry><box><size>0.1500 1.0400 2.50</size></box></geometry>
         </collision>
         <visual name='visual'>
-          <geometry><box><size>10.2550 0.1500 2.50</size></box></geometry>
+          <geometry><box><size>0.1500 1.0400 2.50</size></box></geometry>
           <material>
             <script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/Grey</name></script>
             <ambient>0.72 0.72 0.72 1</ambient>
@@ -149,8 +150,64 @@
           </material>
         </visual>
       </link>
-      <link name='wall_07_corr_west_s0'>
-        <pose>-1.5000 4.1375 1.250 0 -0 0</pose>
+      <link name='wall_07_corr_north_recess_s0'>
+        <pose>24.3875 6.7800 1.250 0 -0 0</pose>
+        <collision name='collision'>
+          <geometry><box><size>5.7750 0.1500 2.50</size></box></geometry>
+        </collision>
+        <visual name='visual'>
+          <geometry><box><size>5.7750 0.1500 2.50</size></box></geometry>
+          <material>
+            <script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/Grey</name></script>
+            <ambient>0.72 0.72 0.72 1</ambient>
+            <diffuse>0.78 0.78 0.78 1</diffuse>
+          </material>
+        </visual>
+      </link>
+      <link name='wall_08_corr_north_recess_s1'>
+        <pose>19.7875 6.7800 1.250 0 -0 0</pose>
+        <collision name='collision'>
+          <geometry><box><size>1.6250 0.1500 2.50</size></box></geometry>
+        </collision>
+        <visual name='visual'>
+          <geometry><box><size>1.6250 0.1500 2.50</size></box></geometry>
+          <material>
+            <script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/Grey</name></script>
+            <ambient>0.72 0.72 0.72 1</ambient>
+            <diffuse>0.78 0.78 0.78 1</diffuse>
+          </material>
+        </visual>
+      </link>
+      <link name='wall_09_corr_north_recess_east'>
+        <pose>19.0500 7.3750 1.250 0 -0 0</pose>
+        <collision name='collision'>
+          <geometry><box><size>0.1500 1.0400 2.50</size></box></geometry>
+        </collision>
+        <visual name='visual'>
+          <geometry><box><size>0.1500 1.0400 2.50</size></box></geometry>
+          <material>
+            <script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/Grey</name></script>
+            <ambient>0.72 0.72 0.72 1</ambient>
+            <diffuse>0.78 0.78 0.78 1</diffuse>
+          </material>
+        </visual>
+      </link>
+      <link name='wall_10_corr_north_east'>
+        <pose>14.7350 7.9700 1.250 0 -0 0</pose>
+        <collision name='collision'>
+          <geometry><box><size>8.7800 0.1500 2.50</size></box></geometry>
+        </collision>
+        <visual name='visual'>
+          <geometry><box><size>8.7800 0.1500 2.50</size></box></geometry>
+          <material>
+            <script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/Grey</name></script>
+            <ambient>0.72 0.72 0.72 1</ambient>
+            <diffuse>0.78 0.78 0.78 1</diffuse>
+          </material>
+        </visual>
+      </link>
+      <link name='wall_11_corr_west_s0'>
+        <pose>39.5000 16.8625 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>0.1500 10.1650 2.50</size></box></geometry>
         </collision>
@@ -163,8 +220,8 @@
           </material>
         </visual>
       </link>
-      <link name='wall_08_corr_west_s1'>
-        <pose>-1.5000 11.8450 1.250 0 -0 0</pose>
+      <link name='wall_12_corr_west_s1'>
+        <pose>39.5000 9.1550 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>0.1500 2.2200 2.50</size></box></geometry>
         </collision>
@@ -177,8 +234,8 @@
           </material>
         </visual>
       </link>
-      <link name='wall_09_corr_east'>
-        <pose>27.5800 5.9725 1.250 0 -0 0</pose>
+      <link name='wall_13_corr_east'>
+        <pose>10.4200 15.0275 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>0.1500 10.3650 2.50</size></box></geometry>
         </collision>
@@ -191,8 +248,8 @@
           </material>
         </visual>
       </link>
-      <link name='wall_10_inner_left_south'>
-        <pose>5.9300 0.9000 1.250 0 -0 0</pose>
+      <link name='wall_14_inner_left_south'>
+        <pose>32.0700 20.1000 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>11.1300 0.1500 2.50</size></box></geometry>
         </collision>
@@ -205,8 +262,8 @@
           </material>
         </visual>
       </link>
-      <link name='wall_11_inner_left_north'>
-        <pose>5.9300 11.0800 1.250 0 -0 0</pose>
+      <link name='wall_15_inner_left_north'>
+        <pose>32.0700 9.9200 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>11.1300 0.1500 2.50</size></box></geometry>
         </collision>
@@ -219,8 +276,8 @@
           </material>
         </visual>
       </link>
-      <link name='wall_12_inner_left_west'>
-        <pose>0.4400 5.9900 1.250 0 -0 0</pose>
+      <link name='wall_16_inner_left_west'>
+        <pose>37.5600 15.0100 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>0.1500 10.0300 2.50</size></box></geometry>
         </collision>
@@ -233,8 +290,8 @@
           </material>
         </visual>
       </link>
-      <link name='wall_13_inner_left_east'>
-        <pose>11.4200 5.9900 1.250 0 -0 0</pose>
+      <link name='wall_17_inner_left_east'>
+        <pose>26.5800 15.0100 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>0.1500 10.0300 2.50</size></box></geometry>
         </collision>
@@ -247,22 +304,8 @@
           </material>
         </visual>
       </link>
-      <link name='wall_14_inner_right_south'>
-        <pose>20.1500 0.9000 1.250 0 -0 0</pose>
-        <collision name='collision'>
-          <geometry><box><size>11.1300 0.1500 2.50</size></box></geometry>
-        </collision>
-        <visual name='visual'>
-          <geometry><box><size>11.1300 0.1500 2.50</size></box></geometry>
-          <material>
-            <script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/Grey</name></script>
-            <ambient>0.72 0.72 0.72 1</ambient>
-            <diffuse>0.78 0.78 0.78 1</diffuse>
-          </material>
-        </visual>
-      </link>
-      <link name='wall_15_inner_right_north'>
-        <pose>20.1500 11.0800 1.250 0 -0 0</pose>
+      <link name='wall_18_inner_right_south'>
+        <pose>17.8500 20.1000 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>11.1300 0.1500 2.50</size></box></geometry>
         </collision>
@@ -275,8 +318,22 @@
           </material>
         </visual>
       </link>
-      <link name='wall_16_inner_right_west'>
-        <pose>14.6600 5.9900 1.250 0 -0 0</pose>
+      <link name='wall_19_inner_right_north'>
+        <pose>17.8500 9.9200 1.250 0 -0 0</pose>
+        <collision name='collision'>
+          <geometry><box><size>11.1300 0.1500 2.50</size></box></geometry>
+        </collision>
+        <visual name='visual'>
+          <geometry><box><size>11.1300 0.1500 2.50</size></box></geometry>
+          <material>
+            <script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/Grey</name></script>
+            <ambient>0.72 0.72 0.72 1</ambient>
+            <diffuse>0.78 0.78 0.78 1</diffuse>
+          </material>
+        </visual>
+      </link>
+      <link name='wall_20_inner_right_west'>
+        <pose>23.3400 15.0100 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>0.1500 10.0300 2.50</size></box></geometry>
         </collision>
@@ -289,8 +346,8 @@
           </material>
         </visual>
       </link>
-      <link name='wall_17_inner_right_east'>
-        <pose>25.6400 5.9900 1.250 0 -0 0</pose>
+      <link name='wall_21_inner_right_east'>
+        <pose>12.3600 15.0100 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>0.1500 10.0300 2.50</size></box></geometry>
         </collision>
@@ -303,8 +360,8 @@
           </material>
         </visual>
       </link>
-      <link name='wall_18_room_N1_north'>
-        <pose>4.0250 20.9200 1.250 0 -0 0</pose>
+      <link name='wall_22_room_N1_north'>
+        <pose>33.9750 0.0800 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>7.0000 0.1500 2.50</size></box></geometry>
         </collision>
@@ -315,8 +372,8 @@
           </material>
         </visual>
       </link>
-      <link name='wall_19_room_N1_west'>
-        <pose>0.6000 16.9750 1.250 0 -0 0</pose>
+      <link name='wall_23_room_N1_west'>
+        <pose>37.4000 4.0250 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>0.1500 7.7400 2.50</size></box></geometry>
         </collision>
@@ -327,8 +384,8 @@
           </material>
         </visual>
       </link>
-      <link name='wall_20_room_N1_east'>
-        <pose>7.4500 16.9750 1.250 0 -0 0</pose>
+      <link name='wall_24_room_N1_east'>
+        <pose>30.5500 4.0250 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>0.1500 7.7400 2.50</size></box></geometry>
         </collision>
@@ -339,8 +396,8 @@
           </material>
         </visual>
       </link>
-      <link name='wall_21_room_N2N3_north'>
-        <pose>18.8000 20.9200 1.250 0 -0 0</pose>
+      <link name='wall_25_room_N2N3_north'>
+        <pose>19.2000 0.0800 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>10.8500 0.1500 2.50</size></box></geometry>
         </collision>
@@ -351,32 +408,44 @@
           </material>
         </visual>
       </link>
-      <link name='wall_22_room_N2_west'>
-        <pose>13.4500 16.9750 1.250 0 -0 0</pose>
+      <link name='wall_26_room_N23_south_east'>
+        <pose>16.3750 6.7800 1.250 0 -0 0</pose>
         <collision name='collision'>
-          <geometry><box><size>0.1500 7.7400 2.50</size></box></geometry>
+          <geometry><box><size>5.2000 0.1500 2.50</size></box></geometry>
         </collision>
         <visual name='visual'>
-          <geometry><box><size>0.1500 7.7400 2.50</size></box></geometry>
+          <geometry><box><size>5.2000 0.1500 2.50</size></box></geometry>
           <material>
             <script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/Wood</name></script>
           </material>
         </visual>
       </link>
-      <link name='wall_23_room_N3_east'>
-        <pose>24.1500 16.9750 1.250 0 -0 0</pose>
+      <link name='wall_27_room_N2_west'>
+        <pose>24.5500 3.4300 1.250 0 -0 0</pose>
         <collision name='collision'>
-          <geometry><box><size>0.1500 7.7400 2.50</size></box></geometry>
+          <geometry><box><size>0.1500 6.5500 2.50</size></box></geometry>
         </collision>
         <visual name='visual'>
-          <geometry><box><size>0.1500 7.7400 2.50</size></box></geometry>
+          <geometry><box><size>0.1500 6.5500 2.50</size></box></geometry>
           <material>
             <script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/Wood</name></script>
           </material>
         </visual>
       </link>
-      <link name='wall_24_room_S1_south'>
-        <pose>2.1250 -5.3400 1.250 0 -0 0</pose>
+      <link name='wall_28_room_N3_east'>
+        <pose>13.8500 3.4300 1.250 0 -0 0</pose>
+        <collision name='collision'>
+          <geometry><box><size>0.1500 6.5500 2.50</size></box></geometry>
+        </collision>
+        <visual name='visual'>
+          <geometry><box><size>0.1500 6.5500 2.50</size></box></geometry>
+          <material>
+            <script><uri>file://media/materials/scripts/gazebo.material</uri><name>Gazebo/Wood</name></script>
+          </material>
+        </visual>
+      </link>
+      <link name='wall_29_room_S1_south'>
+        <pose>35.8750 26.3400 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>3.9000 0.1500 2.50</size></box></geometry>
         </collision>
@@ -387,8 +456,8 @@
           </material>
         </visual>
       </link>
-      <link name='wall_25_room_S1_west'>
-        <pose>0.2500 -3.1800 1.250 0 -0 0</pose>
+      <link name='wall_30_room_S1_west'>
+        <pose>37.7500 24.1800 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>0.1500 4.1700 2.50</size></box></geometry>
         </collision>
@@ -399,8 +468,8 @@
           </material>
         </visual>
       </link>
-      <link name='wall_26_room_S1_east'>
-        <pose>4.0000 -3.1800 1.250 0 -0 0</pose>
+      <link name='wall_31_room_S1_east'>
+        <pose>34.0000 24.1800 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>0.1500 4.1700 2.50</size></box></geometry>
         </collision>
@@ -411,8 +480,8 @@
           </material>
         </visual>
       </link>
-      <link name='wall_27_room_S2S3_south'>
-        <pose>14.2500 -8.9800 1.250 0 -0 0</pose>
+      <link name='wall_32_room_S2S3_south'>
+        <pose>23.7500 29.9800 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>8.7500 0.1500 2.50</size></box></geometry>
         </collision>
@@ -423,8 +492,8 @@
           </material>
         </visual>
       </link>
-      <link name='wall_28_room_S2_west'>
-        <pose>9.9500 -5.0000 1.250 0 -0 0</pose>
+      <link name='wall_33_room_S2_west'>
+        <pose>28.0500 26.0000 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>0.1500 7.8100 2.50</size></box></geometry>
         </collision>
@@ -435,8 +504,8 @@
           </material>
         </visual>
       </link>
-      <link name='wall_29_room_S3_east'>
-        <pose>18.5500 -5.0000 1.250 0 -0 0</pose>
+      <link name='wall_34_room_S3_east'>
+        <pose>19.4500 26.0000 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>0.1500 7.8100 2.50</size></box></geometry>
         </collision>
@@ -447,8 +516,8 @@
           </material>
         </visual>
       </link>
-      <link name='wall_30_room_S4_south'>
-        <pose>23.2750 -8.9800 1.250 0 -0 0</pose>
+      <link name='wall_35_room_S4_south'>
+        <pose>14.7250 29.9800 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>4.9000 0.1500 2.50</size></box></geometry>
         </collision>
@@ -459,8 +528,8 @@
           </material>
         </visual>
       </link>
-      <link name='wall_31_room_S4_west'>
-        <pose>20.9000 -5.0000 1.250 0 -0 0</pose>
+      <link name='wall_36_room_S4_west'>
+        <pose>17.1000 26.0000 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>0.1500 7.8100 2.50</size></box></geometry>
         </collision>
@@ -471,8 +540,8 @@
           </material>
         </visual>
       </link>
-      <link name='wall_32_room_S4_east'>
-        <pose>25.6500 -5.0000 1.250 0 -0 0</pose>
+      <link name='wall_37_room_S4_east'>
+        <pose>12.3500 26.0000 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>0.1500 7.8100 2.50</size></box></geometry>
         </collision>
@@ -483,8 +552,8 @@
           </material>
         </visual>
       </link>
-      <link name='wall_33_room_W_south'>
-        <pose>-6.6150 -1.0200 1.250 0 -0 0</pose>
+      <link name='wall_38_room_W_south'>
+        <pose>44.6150 22.0200 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>10.0800 0.1500 2.50</size></box></geometry>
         </collision>
@@ -495,8 +564,8 @@
           </material>
         </visual>
       </link>
-      <link name='wall_34_room_W_north'>
-        <pose>-6.6150 10.8100 1.250 0 -0 0</pose>
+      <link name='wall_39_room_W_north'>
+        <pose>44.6150 10.1900 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>10.0800 0.1500 2.50</size></box></geometry>
         </collision>
@@ -507,8 +576,8 @@
           </material>
         </visual>
       </link>
-      <link name='wall_35_room_W_west'>
-        <pose>-11.5800 4.8950 1.250 0 -0 0</pose>
+      <link name='wall_40_room_W_west'>
+        <pose>49.5800 16.1050 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>0.1500 11.6800 2.50</size></box></geometry>
         </collision>
@@ -519,8 +588,8 @@
           </material>
         </visual>
       </link>
-      <link name='wall_36_room_E12_south'>
-        <pose>32.7000 -1.0200 1.250 0 -0 0</pose>
+      <link name='wall_41_room_E12_south'>
+        <pose>5.3000 22.0200 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>10.0900 0.1500 2.50</size></box></geometry>
         </collision>
@@ -531,8 +600,8 @@
           </material>
         </visual>
       </link>
-      <link name='wall_37_room_E3_north'>
-        <pose>32.6250 15.8000 1.250 0 -0 0</pose>
+      <link name='wall_42_room_E3_north'>
+        <pose>5.3750 5.2000 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>10.2400 0.1500 2.50</size></box></geometry>
         </collision>
@@ -543,8 +612,8 @@
           </material>
         </visual>
       </link>
-      <link name='wall_38_room_E3_west_upper'>
-        <pose>27.5800 14.4150 1.250 0 -0 0</pose>
+      <link name='wall_43_room_E3_west_upper'>
+        <pose>10.4200 6.5850 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>0.1500 2.6200 2.50</size></box></geometry>
         </collision>
@@ -555,8 +624,8 @@
           </material>
         </visual>
       </link>
-      <link name='wall_39_room_E_east_outer'>
-        <pose>37.6700 7.3900 1.250 0 -0 0</pose>
+      <link name='wall_44_room_E_east_outer'>
+        <pose>0.3300 13.6100 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>0.1500 16.6700 2.50</size></box></geometry>
         </collision>
@@ -567,8 +636,8 @@
           </material>
         </visual>
       </link>
-      <link name='wall_40_room_E12_E3_part'>
-        <pose>32.6250 9.6100 1.250 0 -0 0</pose>
+      <link name='wall_45_room_E12_E3_part'>
+        <pose>5.3750 11.3900 1.250 0 -0 0</pose>
         <collision name='collision'>
           <geometry><box><size>9.9400 0.1500 2.50</size></box></geometry>
         </collision>
@@ -583,7 +652,7 @@
 
     <gui fullscreen='0'>
       <camera name='user_camera'>
-        <pose>13.00 -34.00 32.00 0 0.68 1.5708</pose>
+        <pose>24.9550 -24.9700 32.00 0 0.68 1.5708</pose>
         <view_controller>orbit</view_controller>
         <projection_type>perspective</projection_type>
       </camera>

@@ -1,0 +1,18 @@
+{
+  "W1": {
+    "reachable_area_m2": 60.96,
+    "reachable_free_fraction": 0.9955
+  },
+  "E1": {
+    "reachable_area_m2": 25.63,
+    "reachable_free_fraction": 1.0
+  },
+  "E2": {
+    "reachable_area_m2": 52.29,
+    "reachable_free_fraction": 1.0
+  },
+  "moved_furniture": 122,
+  "new_furniture_wall_collisions": 0,
+  "clearance_radius_m": 0.45,
+  "backup": "/home/zrz/work/sim2real/LSTE/worlds/sim2real/real_lab.world.bak.wing_swap.20261130_183228"
+}
