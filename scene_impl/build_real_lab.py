@@ -12,7 +12,7 @@ from collections import deque
 
 import numpy as np
 
-WS = "/home/zrz/work/sim2real/LSTE"
+WS = "/home/kjy/Project/workspace/zrz_ws/LSTE_sim2real"
 WALLS_ONLY = os.path.join(WS, "worlds/sim2real/real_lab_walls_only.world")
 OUT_WORLD = os.path.join(WS, "worlds/sim2real/real_lab.world")
 OUT_PLAN = os.path.join(WS, "docs/assets/real_lab/real_lab_enriched_plan.png")

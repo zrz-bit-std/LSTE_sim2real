@@ -24,7 +24,7 @@
 
 ### 1.2 场景关键几何规格
 
-- **全图包围盒**：`x ∈ [-11.66, 37.75]`（**49.41 m**），`y ∈ [-9.05, 21.00]`（**30.05 m**）
+- **全图包围盒**：`x ∈ [0.34, 49.59]`（**49.25 m**），`y ∈ [0.08, 29.98]`（**29.90 m**）
 - **走廊净宽**：南走廊 `1.77 m`（默认出生点所在）、西/东走廊 `1.79 m`、北走廊 `1.80 m`、中轴连通走廊 `3.09 m`
 - **房间与门洞**（已全部统一为 **`1.80 m`** 门宽、`0.50 m` 门道深，并配置了办公/仓库/走廊真实家具与目标）：
   - **北侧**：`N1`（空房对照）、`N23`（诱导办公房）
@@ -79,7 +79,7 @@ TASK_JSON: model/Data_exchange/vlm_prompt/lab/real_lab.json
 TASK_ID: real_lab
 
 PRO3_SPAWN_X: 15.0
-PRO3_SPAWN_Y: 8.9
+PRO3_SPAWN_Y: 9.0
 PRO3_SPAWN_Z: 0.1
 PRO3_SPAWN_YAW: 0
 
@@ -95,7 +95,7 @@ GLOBAL_FRONTIER_ENABLED: true
 在仓库根目录执行：
 
 ```bash
-cd /home/zrz/work/sim2real/LSTE
+cd /home/kjy/Project/workspace/zrz_ws/LSTE_sim2real
 export LSTE_WS="$PWD"
 source scripts/config/pipeline_env.sh
 
@@ -109,7 +109,7 @@ source scripts/config/pipeline_env.sh
 常用监控命令（另一终端执行）：
 
 ```bash
-cd /home/zrz/work/sim2real/LSTE
+cd /home/kjy/Project/workspace/zrz_ws/LSTE_sim2real
 source scripts/config/pipeline_env.sh
 
 tmux list-windows -t lste
@@ -119,3 +119,17 @@ rviz -d src/lste_topo_access/launch/gp_frontier.rviz
 ```
 
 运行日志与失败快照默认保存在 `runtime/navigation/logs/<YYYYMMDD_HHMMSS>/`。实验结束后请运行 `./scripts/lifecycle/stop_all_tmux.sh` 正常落盘并退出。
+
+跑完后可生成与 bit1010 一致的轨迹图与场景清单：
+
+```bash
+# 最新一次 run
+python3 scripts/tools/visualize_run.py
+# 指定 run，并查看产物
+python3 scripts/tools/visualize_run.py runtime/navigation/logs/<run>
+ls runtime/navigation/logs/<run>/visualization
+```
+
+`scripts/tools/watch_run_visualization.py` 会跟随最新的
+`*_navigation_metrics.log`，在 `event=task_done value=true` 或
+`event=run_stop` 后自动出图（容器部署已默认启用）。
