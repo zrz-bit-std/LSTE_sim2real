@@ -78,8 +78,8 @@ WORLD: worlds/sim2real/real_lab.world
 TASK_JSON: model/Data_exchange/vlm_prompt/lab/real_lab.json
 TASK_ID: real_lab
 
-PRO3_SPAWN_X: 5.2
-PRO3_SPAWN_Y: 0
+PRO3_SPAWN_X: 15.0
+PRO3_SPAWN_Y: 8.9
 PRO3_SPAWN_Z: 0.1
 PRO3_SPAWN_YAW: 0
 

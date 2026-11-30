@@ -9,11 +9,17 @@ TASK_JSON: model/Data_exchange/vlm_prompt/lab/real_lab.json
 TASK_ID: real_lab
 
 # Initial Pro3 pose when its model is spawned. X/Y/Z use Gazebo world metres;
-# YAW is radians, counter-clockwise about +Z. The default yaw (+pi/2) makes the
-# Pro3 forward axis face the world +Y direction. Edit these four values before
-# starting the robot; an already-spawned robot keeps its existing pose.
-PRO3_SPAWN_X: 5.2
-PRO3_SPAWN_Y: 0
+# YAW is radians, counter-clockwise about +Z. Yaw 0 points the Pro3 forward axis
+# along world +X (east). Edit these four values before starting the robot; an
+# already-spawned robot keeps its existing pose.
+#
+# real_lab.world (layout as of 62c9958) occupies x in [0.34, 49.59] and
+# y in [0.08, 29.98]. This spawn sits inside the west part of the lower ring
+# corridor (inner faces y = 8.045 / 9.845, 1.80 m wide): 0.855 m from the
+# south wall, 0.945 m from the north wall, and 1.48 m from the nearest
+# corridor furniture (corr_n_ext_1 at 13.80 / 9.76, behind-left of the robot).
+PRO3_SPAWN_X: 15.0
+PRO3_SPAWN_Y: 8.9
 PRO3_SPAWN_Z: 0.1
 PRO3_SPAWN_YAW: 0
 
