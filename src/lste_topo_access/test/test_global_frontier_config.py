@@ -59,5 +59,24 @@ class GlobalFrontierConfigurationTest(unittest.TestCase):
         warn.assert_called_once()
 
 
+    def test_entry_margin_uses_configured_controller_tolerance(self):
+        for tolerance in (0.20, 0.35, 0.60):
+            with self.subTest(tolerance=tolerance):
+                configuration = GlobalFrontierConfigurationMixin()
+                overrides = {"~teb_xy_goal_tolerance": tolerance}
+                with patch(
+                    "global_frontier_config_navigation.rospy.get_param"
+                ) as runtime_lookup:
+                    configuration._load_parameters(
+                        lambda name, default: overrides.get(name, default)
+                    )
+                runtime_lookup.assert_not_called()
+                self.assertEqual(configuration.teb_xy_goal_tolerance, tolerance)
+                self.assertGreaterEqual(
+                    configuration.portal_auth_entry_goal_margin,
+                    tolerance + 0.15,
+                )
+
+
 if __name__ == "__main__":
     unittest.main()

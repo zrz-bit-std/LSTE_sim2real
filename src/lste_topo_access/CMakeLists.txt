@@ -328,6 +328,7 @@ install(FILES
   scripts/global_frontier_route_lease.py
   scripts/global_frontier_pass_policy.py
   scripts/global_frontier_semantic_belief.py
+  scripts/global_frontier_semantic_hotspots.py
   scripts/global_frontier_target_belief.py
   scripts/global_frontier_target_observation_work.py
   scripts/global_frontier_portal_belief.py

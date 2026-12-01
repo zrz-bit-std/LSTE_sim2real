@@ -223,6 +223,7 @@ class GlobalFrontierModuleLayoutTest(unittest.TestCase):
             "scripts/global_frontier_durable_lease_lifecycle.py",
             "scripts/global_frontier_work_items.py",
             "scripts/global_frontier_semantic_belief.py",
+            "scripts/global_frontier_semantic_hotspots.py",
             "scripts/global_frontier_portal_belief.py",
             "scripts/global_frontier_portal_egress.py",
             "scripts/global_frontier_portal_probes.py",
