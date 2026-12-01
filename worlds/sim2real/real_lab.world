@@ -1287,22 +1287,22 @@
     <include>
       <uri>model://fire_hydrant_35</uri>
       <name>corr_s_hyd_1</name>
-      <pose>30.0000000000 20.2700000000 0.0000000000 0.0000000000 -0.0000000000 -3.1415926536</pose>
+      <pose>30.0000000000 21.7500000000 0.0000000000 0.0000000000 -0.0000000000 -3.1415926536</pose>
       <static>1</static>
     </include><include>
       <uri>model://construction_cone_35</uri>
       <name>corr_s_cone_1</name>
-      <pose>27.4000000000 20.2800000000 0.0000000000 0.0000000000 -0.0000000000 -3.1415926536</pose>
+      <pose>27.4000000000 21.7500000000 0.0000000000 0.0000000000 -0.0000000000 -3.1415926536</pose>
       <static>1</static>
     </include><include>
       <uri>model://fire_hydrant_35</uri>
       <name>corr_s_hyd_2</name>
-      <pose>20.5000000000 20.2700000000 0.0000000000 0.0000000000 -0.0000000000 -3.1415926536</pose>
+      <pose>20.5000000000 21.7500000000 0.0000000000 0.0000000000 -0.0000000000 -3.1415926536</pose>
       <static>1</static>
     </include><include>
       <uri>model://fuel_fire_extinguisher</uri>
       <name>corr_s_ext_1</name>
-      <pose>17.8000000000 20.2600000000 0.0000000000 0.0000000000 -0.0000000000 0.0000003464</pose>
+      <pose>17.8000000000 21.7500000000 0.0000000000 0.0000000000 -0.0000000000 0.0000003464</pose>
       <static>1</static>
     </include><include>
       <uri>model://construction_cone_35</uri>
@@ -1322,12 +1322,12 @@
     </include><include>
       <uri>model://fire_hydrant_35</uri>
       <name>corr_n_hyd_2</name>
-      <pose>17.2000000000 9.7500000000 0.0000000000 0.0000000000 -0.0000000000 -3.1415926536</pose>
+      <pose>16.5000000000 8.2200000000 0.0000000000 0.0000000000 -0.0000000000 -3.1415926536</pose>
       <static>1</static>
     </include><include>
       <uri>model://fuel_fire_extinguisher</uri>
       <name>corr_n_ext_1</name>
-      <pose>13.8000000000 9.7600000000 0.0000000000 0.0000000000 -0.0000000000 -3.1415926536</pose>
+      <pose>13.8000000000 8.2200000000 0.0000000000 0.0000000000 -0.0000000000 -3.1415926536</pose>
       <static>1</static>
     </include><include>
       <uri>model://fire_hydrant_35</uri>
@@ -1352,12 +1352,12 @@
     </include><include>
       <uri>model://construction_cone_35</uri>
       <name>corr_c_cone_1</name>
-      <pose>26.4000000000 16.8000000000 0.0000000000 0.0000000000 -0.0000000000 -3.1415926536</pose>
+      <pose>28.8000000000 8.2200000000 0.0000000000 0.0000000000 -0.0000000000 -3.1415926536</pose>
       <static>1</static>
     </include><include>
       <uri>model://fire_hydrant_35</uri>
       <name>corr_c_hyd_1</name>
-      <pose>23.5200000000 13.2000000000 0.0000000000 0.0000000000 -0.0000000000 -3.1415926536</pose>
+      <pose>23.5500000000 11.1000000000 0.0000000000 0.0000000000 -0.0000000000 -3.1415926536</pose>
       <static>1</static>
     </include><include>
       <uri>model://table_conference_2</uri>
@@ -1455,59 +1455,94 @@
       <pose>46.8400000000 24.4200000000 0.7100000000 0.0000000000 -0.0000000000 -0.0000000000</pose>
       <static>1</static>
     </include><include>
-      <uri>model://fuel_metal_cabinet</uri>
-      <name>e3_mcab_s1</name>
-      <pose>41.3700000000 18.9200000000 0.0000000000 0.0000000000 -0.0000000000 -0.0000000000</pose>
-      <static>1</static>
-    </include><include>
-      <uri>model://fuel_metal_cabinet</uri>
-      <name>e3_mcab_s2</name>
-      <pose>42.1900000000 18.9200000000 0.0000000000 0.0000000000 -0.0000000000 -0.0000000000</pose>
-      <static>1</static>
-    </include><include>
-      <uri>model://fuel_white_cabinet</uri>
-      <name>e3_wcab_s1</name>
-      <pose>43.0600000000 18.9300000000 0.0000000000 0.0000000000 -0.0000000000 -0.0000000000</pose>
-      <static>1</static>
-    </include><include>
-      <uri>model://fuel_white_cabinet</uri>
-      <name>e3_wcab_s2</name>
-      <pose>43.9800000000 18.9300000000 0.0000000000 0.0000000000 -0.0000000000 -0.0000000000</pose>
-      <static>1</static>
-    </include><include>
-      <uri>model://fuel_square_shelf</uri>
-      <name>e3_shelf_s1</name>
-      <pose>44.8400000000 18.9000000000 0.0000000000 0.0000000000 -0.0000000000 -0.0000000000</pose>
-      <static>1</static>
-    </include><include>
-      <uri>model://fuel_square_shelf</uri>
-      <name>e3_shelf_s2</name>
-      <pose>45.6200000000 18.9000000000 0.0000000000 0.0000000000 -0.0000000000 -0.0000000000</pose>
-      <static>1</static>
-    </include><include>
       <uri>model://fuel_trash_bin</uri>
       <name>e3_trash_s1</name>
-      <pose>46.1800000000 18.8900000000 0.0000000000 0.0000000000 -0.0000000000 -0.0000000000</pose>
-      <static>1</static>
-    </include><include>
-      <uri>model://fuel_refrigerator</uri>
-      <name>e3_fridge_s1</name>
-      <pose>46.8700000000 19.0600000000 0.0000000000 0.0000000000 -0.0000000000 -3.1415923072</pose>
-      <static>1</static>
-    </include><include>
-      <uri>model://bookshelf_large</uri>
-      <name>e3_shelf_e1</name>
-      <pose>49.2800000000 20.2000000000 0.0000000000 0.0000000000 -0.0000000000 -1.5707960000</pose>
-      <static>1</static>
-    </include><include>
-      <uri>model://bookshelf_large</uri>
-      <name>e3_shelf_e2</name>
-      <pose>49.2800000000 21.8800000000 0.0000000000 0.0000000000 -0.0000000000 -1.5707960000</pose>
+      <pose>47.5500000000 19.0000000000 0.0000000000 0.0000000000 -0.0000000000 0.0000000000</pose>
       <static>1</static>
     </include><include>
       <uri>model://fuel_mini_sofa</uri>
       <name>e3_sofa_e1</name>
       <pose>49.1300000000 23.5500000000 0.0000000000 0.0000000000 -0.0000000000 1.5707960000</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://desk_brown</uri>
+      <name>e3_desk_s1</name>
+      <pose>42.50 19.08 0 0 0 0</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://monitor_1</uri>
+      <name>e3_mon_s1</name>
+      <pose>42.50 19.01 0.72 0 0 0</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://keyboard</uri>
+      <name>e3_kb_s1</name>
+      <pose>42.50 19.27 0.72 0 0 0</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://office_chair</uri>
+      <name>e3_chair_s1</name>
+      <pose>42.50 19.93 0 0 0 0</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://desk_brown</uri>
+      <name>e3_desk_s2</name>
+      <pose>44.30 19.08 0 0 0 0</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://monitor_2</uri>
+      <name>e3_mon_s2</name>
+      <pose>44.30 19.01 0.72 0 0 0</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://keyboard</uri>
+      <name>e3_kb_s2</name>
+      <pose>44.30 19.27 0.72 0 0 0</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://office_chair</uri>
+      <name>e3_chair_s2</name>
+      <pose>44.30 19.93 0 0 0 0</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://desk_brown</uri>
+      <name>e3_desk_s3</name>
+      <pose>46.10 19.08 0 0 0 0</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://monitor_3</uri>
+      <name>e3_mon_s3</name>
+      <pose>46.10 19.01 0.72 0 0 0</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://keyboard</uri>
+      <name>e3_kb_s3</name>
+      <pose>46.10 19.27 0.72 0 0 0</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://office_chair</uri>
+      <name>e3_chair_s3</name>
+      <pose>46.10 19.93 0 0 0 0</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://desk_brown</uri>
+      <name>e3_desk_e1</name>
+      <pose>49.12 20.90 0 0 0 1.5707963268</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://monitor_1</uri>
+      <name>e3_mon_e1</name>
+      <pose>49.19 20.90 0.72 0 0 1.5707963268</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://keyboard</uri>
+      <name>e3_kb_e1</name>
+      <pose>48.93 20.90 0.72 0 0 1.5707963268</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://office_chair</uri>
+      <name>e3_chair_e1</name>
+      <pose>48.27 20.90 0 0 0 1.5707963268</pose>
       <static>1</static>
     </include><include>
       <uri>model://desk_brown</uri>
@@ -1595,29 +1630,69 @@
       <pose>22.8400000000 29.5600000000 0.7200000000 0.0000000000 -0.0000000000 -3.1415926536</pose>
       <static>1</static>
     </include><include>
-      <uri>model://bookshelf_large</uri>
-      <name>s23_shelf_w1</name>
-      <pose>27.7500000000 25.6000000000 0.0000000000 0.0000000000 -0.0000000000 -1.5707966536</pose>
-      <static>1</static>
-    </include><include>
-      <uri>model://bookshelf_large</uri>
-      <name>s23_shelf_w2</name>
-      <pose>27.7500000000 27.2800000000 0.0000000000 0.0000000000 -0.0000000000 -1.5707966536</pose>
-      <static>1</static>
-    </include><include>
-      <uri>model://fuel_white_cabinet</uri>
-      <name>s23_cab_e1</name>
-      <pose>19.7700000000 26.0000000000 0.0000000000 0.0000000000 -0.0000000000 -1.5707966536</pose>
-      <static>1</static>
-    </include><include>
-      <uri>model://fuel_white_cabinet</uri>
-      <name>s23_cab_e2</name>
-      <pose>19.7700000000 26.9200000000 0.0000000000 0.0000000000 -0.0000000000 -1.5707966536</pose>
-      <static>1</static>
-    </include><include>
       <uri>model://fuel_trash_bin</uri>
       <name>s23_trash_1</name>
       <pose>19.7400000000 27.6200000000 0.0000000000 0.0000000000 -0.0000000000 -1.5707966536</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://desk_brown</uri>
+      <name>s23_desk_4</name>
+      <pose>27.58 25.10 0 0 0 1.5707963268</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://monitor_1</uri>
+      <name>s23_mon_4</name>
+      <pose>27.65 25.10 0.72 0 0 1.5707963268</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://keyboard</uri>
+      <name>s23_kb_4</name>
+      <pose>27.39 25.10 0.72 0 0 1.5707963268</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://office_chair</uri>
+      <name>s23_chair_4</name>
+      <pose>26.73 25.10 0 0 0 1.5707963268</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://desk_brown</uri>
+      <name>s23_desk_5</name>
+      <pose>27.58 26.90 0 0 0 1.5707963268</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://monitor_2</uri>
+      <name>s23_mon_5</name>
+      <pose>27.65 26.90 0.72 0 0 1.5707963268</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://keyboard</uri>
+      <name>s23_kb_5</name>
+      <pose>27.39 26.90 0.72 0 0 1.5707963268</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://office_chair</uri>
+      <name>s23_chair_5</name>
+      <pose>26.73 26.90 0 0 0 1.5707963268</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://desk_brown</uri>
+      <name>s23_desk_6</name>
+      <pose>19.92 25.50 0 0 0 -1.5707963268</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://monitor_3</uri>
+      <name>s23_mon_6</name>
+      <pose>19.85 25.50 0.72 0 0 -1.5707963268</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://keyboard</uri>
+      <name>s23_kb_6</name>
+      <pose>20.11 25.50 0.72 0 0 -1.5707963268</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://office_chair</uri>
+      <name>s23_chair_6</name>
+      <pose>20.77 25.50 0 0 0 -1.5707963268</pose>
       <static>1</static>
     </include><include>
       <uri>model://desk_brown</uri>
@@ -1710,24 +1785,64 @@
       <pose>19.9200000000 0.5200000000 0.7200000000 0.0000000000 -0.0000000000 0.0000003464</pose>
       <static>1</static>
     </include><include>
-      <uri>model://bookshelf_large</uri>
-      <name>n23_shelf_e1</name>
-      <pose>14.1600000000 5.0000000000 0.0000000000 0.0000000000 -0.0000000000 1.5707966536</pose>
+      <uri>model://desk_brown</uri>
+      <name>n23_desk_5</name>
+      <pose>14.32 3.10 0 0 0 -1.5707963268</pose>
       <static>1</static>
     </include><include>
-      <uri>model://bookshelf_large</uri>
-      <name>n23_shelf_e2</name>
-      <pose>14.1600000000 3.3200000000 0.0000000000 0.0000000000 -0.0000000000 1.5707966536</pose>
+      <uri>model://monitor_2</uri>
+      <name>n23_mon_5</name>
+      <pose>14.25 3.10 0.72 0 0 -1.5707963268</pose>
       <static>1</static>
     </include><include>
-      <uri>model://fuel_white_cabinet</uri>
-      <name>n23_cab_w1</name>
-      <pose>24.2300000000 4.6000000000 0.0000000000 0.0000000000 -0.0000000000 1.5707966536</pose>
+      <uri>model://keyboard</uri>
+      <name>n23_kb_5</name>
+      <pose>14.51 3.10 0.72 0 0 -1.5707963268</pose>
       <static>1</static>
     </include><include>
-      <uri>model://fuel_white_cabinet</uri>
-      <name>n23_cab_w2</name>
-      <pose>24.2300000000 3.6800000000 0.0000000000 0.0000000000 -0.0000000000 1.5707966536</pose>
+      <uri>model://office_chair</uri>
+      <name>n23_chair_5</name>
+      <pose>15.17 3.10 0 0 0 -1.5707963268</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://desk_brown</uri>
+      <name>n23_desk_6</name>
+      <pose>14.32 4.90 0 0 0 -1.5707963268</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://monitor_3</uri>
+      <name>n23_mon_6</name>
+      <pose>14.25 4.90 0.72 0 0 -1.5707963268</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://keyboard</uri>
+      <name>n23_kb_6</name>
+      <pose>14.51 4.90 0.72 0 0 -1.5707963268</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://office_chair</uri>
+      <name>n23_chair_6</name>
+      <pose>15.17 4.90 0 0 0 -1.5707963268</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://desk_brown</uri>
+      <name>n23_desk_7</name>
+      <pose>24.08 4.10 0 0 0 1.5707963268</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://monitor_1</uri>
+      <name>n23_mon_7</name>
+      <pose>24.15 4.10 0.72 0 0 1.5707963268</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://keyboard</uri>
+      <name>n23_kb_7</name>
+      <pose>23.89 4.10 0.72 0 0 1.5707963268</pose>
+      <static>1</static>
+    </include><include>
+      <uri>model://office_chair</uri>
+      <name>n23_chair_7</name>
+      <pose>23.23 4.10 0 0 0 1.5707963268</pose>
       <static>1</static>
     </include><include>
       <uri>model://ladder_75deg_0rails</uri>
