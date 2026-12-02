@@ -338,6 +338,7 @@ install(FILES
   scripts/global_frontier_route_state.py
   scripts/global_frontier_runtime_state.py
   scripts/global_frontier_work_items.py
+  scripts/global_frontier_wi_ordering.py
   scripts/global_frontier_work_item_components.py
   scripts/global_frontier_scoring.py
   scripts/global_frontier_selection_context.py

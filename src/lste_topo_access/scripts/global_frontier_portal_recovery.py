@@ -32,9 +32,10 @@ class GlobalFrontierPortalRecoveryMixin:
             now = float(now_fn()) if callable(now_fn) else 0.0
         except Exception:
             now = 0.0
+        retry_cooldown = float(getattr(self, "portal_crossing_retry_cooldown", 120.0) or 120.0)
         cd = getattr(items, "cooldown_portal_entry", None)
         if callable(cd):
-            cd(portal_id, now, 120.0, reason=str(reason))
+            cd(portal_id, now, retry_cooldown, reason=str(reason))
             return True
         ab = getattr(items, "abandon_portal_entry", None)
         if callable(ab):
@@ -79,7 +80,7 @@ class GlobalFrontierPortalRecoveryMixin:
                             float(crossing.required_destination_depth)
                             - float(crossing.terminal_signed_distance),
                         )
-                    push = max(deficit + teb_tol + 0.20, 0.50)
+                    push = max(deficit + teb_tol + 0.20, teb_tol + 0.20)
                     gx += (dx / norm) * push
                     gy += (dy / norm) * push
             except (TypeError, ValueError):

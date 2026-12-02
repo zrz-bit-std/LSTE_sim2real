@@ -54,6 +54,8 @@
 
 ## development
 
+[20261202_lste_patch_sync.md](development/20261202_lste_patch_sync.md)：同步八个 LSTE 补丁、real_lab 参数与验证结果。
+
 [20261021 GP 分支探索树开发与验收](development/20261021_gp_branch_tree.md)
 
 | 文档 | 内容 |

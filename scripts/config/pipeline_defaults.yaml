@@ -579,8 +579,8 @@ GLOBAL_FRONTIER_ROOM_SETTLE_MIN_SECONDS: 0.5
 GLOBAL_FRONTIER_ROOM_SETTLE_MAX_SECONDS: 2.5
 GLOBAL_FRONTIER_PORTAL_AUTH_ENTRY_GOAL_MARGIN: 0.40
 GLOBAL_FRONTIER_PORTAL_AUTH_COMMIT_IN_PLACE_ENABLED: true
-GLOBAL_FRONTIER_PORTAL_AUTH_EARLY_COMMIT_MIN_SCORE: 0.45
-GLOBAL_FRONTIER_PORTAL_AUTH_EARLY_COMMIT_MIN_MARGIN: 0.25
+GLOBAL_FRONTIER_PORTAL_AUTH_EARLY_COMMIT_MIN_SCORE: 0.16
+GLOBAL_FRONTIER_PORTAL_AUTH_EARLY_COMMIT_MIN_MARGIN: 0.15
 # Bounded retries: after this many turn-in-place attempts for the same Portal
 # the override is withdrawn for the rest of the run and the doorway keeps its
 # normal deferral. Set 0 to disable the override entirely.
@@ -807,6 +807,13 @@ TEB_ANGULAR_DEADBAND: 0.02
 MUX_GOVERNOR_DECEL: 0.60
 MUX_GOVERNOR_MIN_GAP: 0.30
 MUX_GOVERNOR_MAX_SPEED: 0.50
+# real_lab's 1.80 m corridors retain the 0.50 m/s cruise ceiling. Reduce speed
+# while collecting semantic evidence and approaching a locked target; a side
+# opening beyond 2.40 m indicates a doorway/junction rather than a corridor wall.
+MUX_SUS_MAX_SPEED: 0.40
+MUX_LOCKED_MAX_SPEED: 0.30
+MUX_JUNCTION_SIDE_OPENING_RANGE: 2.40
+MUX_JUNCTION_MAX_SPEED: 0.35
 # Select exactly one detector profile. This is the only key needed to change
 # detector model:
 #   groundingdino  - original DINO node; two prompt passes; lower FPS.

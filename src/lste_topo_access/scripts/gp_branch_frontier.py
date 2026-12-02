@@ -293,6 +293,31 @@ def withdrawal_is_terminal(count, limit=3):
 
 
 class GPBranchFrontierMixin:
+    def _resumable_suspended_auth_node_id(self, tree=None):
+        """Return a suspended junction node owned by the current Place with pending branches."""
+        transaction = getattr(self, "portal_transaction", None)
+        if transaction is not None and transaction.active:
+            return None
+        current_place_id = getattr(self, "current_physical_place_id", None)
+        if current_place_id is None:
+            current_place_id = getattr(self, "active_frontier_region_id", None)
+        if current_place_id is None:
+            return None
+        tasks_by_node = getattr(self, "portal_authentication_by_node", None) or {}
+        candidates = []
+        for nid, t in tasks_by_node.items():
+            if (
+                getattr(t, "phase", None) == "suspended_for_commit"
+                and getattr(t, "active_branch_id", None) is None
+                and getattr(t, "branches", None)
+                and not t.all_finished()
+                and getattr(t, "suspended_source_place_id", None) is not None
+                and int(t.suspended_source_place_id) == int(current_place_id)
+                and (tree is None or int(nid) in getattr(tree, "nodes", {}))
+            ):
+                candidates.append(int(nid))
+        return max(candidates) if candidates else None
+
     def portal_authentication_node_to_pin(self):
         active_auth = getattr(self, 'active_portal_authentication', lambda: None)()
         if active_auth is not None:
@@ -302,7 +327,7 @@ class GPBranchFrontierMixin:
                 and task.phase in ("watching", "authenticating")
                 and not task.all_finished()):
             return int(task.node_id)
-        return None
+        return self._resumable_suspended_auth_node_id(getattr(self, 'gp_exploration_tree', None))
 
     def _gp_room_semantic_score(self, labels):
         """Score one observed room with the current task's S_env vocabulary."""
@@ -334,7 +359,7 @@ class GPBranchFrontierMixin:
         if scan is None:
             return
         if not hasattr(self,'gp_exploration_tree'):
-            self.gp_exploration_tree=ExplorationTree()
+            self.gp_exploration_tree=ExplorationTree(stable_seconds=float(getattr(self, "gp_branch_stable_seconds", 0.50)))
             self.gp_observation_tree=JunctionObservationTree(
                 semantic_scorer=self._gp_room_semantic_score,
                 semantic_evidence_scorer=self._gp_room_semantic_evidence,
@@ -565,10 +590,23 @@ class GPBranchFrontierMixin:
         tree_observations = self.tree_observations_for_authentication(
             tree, observations,
         )
+        origin_xy = getattr(self, "_gp_origin_physical_xy", None)
+        if origin_xy is None and getattr(self, "pose_odom", None) is not None:
+            origin_xy = (float(self.pose_odom.x), float(self.pose_odom.y))
+            self._gp_origin_physical_xy = origin_xy
+        if getattr(tree, "start_physical_xy", None) is None and origin_xy is not None:
+            tree.start_physical_xy = origin_xy
+        approach_heading = None
+        if origin_xy is not None and observation_physical is not None:
+            adx = float(observation_physical[0]) - float(origin_xy[0])
+            ady = float(observation_physical[1]) - float(origin_xy[1])
+            if math.hypot(adx, ady) >= float(getattr(tree, "approach_heading_min_distance", 1.5)):
+                approach_heading = math.atan2(ady, adx)
         tree.observe(
             observation_physical,observation_source,tree_observations,
             now,stamp,map_context.components.epoch,line_free,
             same_component=same_structural_component, pinned_node_id=pinned_node_id,
+            approach_heading=approach_heading,
         )
         self._sync_portal_authentication(tree, message, map_context, now)
         self._update_portal_authentication_from_map(
@@ -687,7 +725,13 @@ class GPBranchFrontierMixin:
             # Discovery may continue, but never restart observation in this
             # completed space while its exit route is being materialized.
             return
-        node_id = tree.current_node_id
+        resumable_node_id = self._resumable_suspended_auth_node_id(tree)
+        is_resuming_suspended = resumable_node_id is not None
+        if is_resuming_suspended:
+            tree.current_node_id = int(resumable_node_id)
+            node_id = int(resumable_node_id)
+        else:
+            node_id = tree.current_node_id
         node = tree.nodes.get(node_id) if node_id is not None else None
         active_room = getattr(self, "active_semantic_room", None)
         current_place_id = getattr(self, "current_physical_place_id", None)
@@ -695,8 +739,12 @@ class GPBranchFrontierMixin:
             current_place_id = getattr(self, "active_frontier_region_id", None)
         # A nested junction is eligible inside the active Place. The parent
         # junction remains outside this Place's certified SLAM gate cuts.
-        if active_room is not None:
-            if node_id == active_room.get("node_id"):
+        # Likewise, when Place 1 has certified cut portals, a child-room GP
+        # node outside Place 1's scope mask must not hijack authentication
+        # unless we are explicitly resuming a suspended task owned by Place 1.
+        has_scope_cuts = bool(getattr(self, "current_place_scope_projected_portals", ()))
+        if (active_room is not None or has_scope_cuts) and not is_resuming_suspended:
+            if active_room is not None and node_id == active_room.get("node_id"):
                 return
             xy = None if node is None else node.get("physical_xy")
             if message is None or xy is None:
@@ -942,13 +990,18 @@ class GPBranchFrontierMixin:
                     self.publish_status("portal_authentication_waiting_measured_section",
                         node_id=int(node_id), branch_id=int(branch_id))
                 continue
+            base_withdraw_cd = max(
+                5.0, float(getattr(self, "portal_authentication_retry_cooldown", 5.0) or 5.0)
+            )
             if _defer_wide_interior_gp and float(measured_geometry[0]) > 2.8:
                 existing_auth = task.branches.get(int(branch_id))
                 if existing_auth is None or existing_auth.state == "pending":
                     if task.withdraw_pending(branch_id, now=now) or existing_auth is None:
                         w_cnt = int(branch.get("auth_withdraw_count", 0) or 0) + 1
                         branch["auth_withdraw_count"] = w_cnt
-                        branch["auth_withdraw_cooldown_until"] = float(now) + (20.0 if w_cnt >= 2 else 8.0)
+                        branch["auth_withdraw_cooldown_until"] = float(now) + (
+                            base_withdraw_cd * 3.0 if w_cnt >= 2 else base_withdraw_cd
+                        )
                     continue
             gate = branch_gate_xy(branch)
             if gate is None or branch.get("authentication_state") in (
@@ -971,7 +1024,9 @@ class GPBranchFrontierMixin:
                 if task.withdraw_pending(branch_id, now=now):
                     w_cnt = int(branch.get("auth_withdraw_count", 0) or 0) + 1
                     branch["auth_withdraw_count"] = w_cnt
-                    branch["auth_withdraw_cooldown_until"] = float(now) + (20.0 if w_cnt >= 2 else 8.0)
+                    branch["auth_withdraw_cooldown_until"] = float(now) + (
+                        base_withdraw_cd * 3.0 if w_cnt >= 2 else base_withdraw_cd
+                    )
                 if branch.get("authentication_geometry_wait") != "source_side_section":
                     branch["authentication_geometry_wait"] = "source_side_section"
                     self.publish_status("portal_authentication_waiting_source_side_geometry",
@@ -1047,11 +1102,6 @@ class GPBranchFrontierMixin:
             task.branches
             and task.phase in ("watching", "authenticating")
             and not task.all_finished()
-            and (
-                task.active_branch_id is not None
-                or float(getattr(task, "settle_seconds", 0.0) or 0.0) <= 0.0
-                or (float(now) - float(getattr(task, "signature_since", now))) >= 0.35
-            )
         ):
             constraints = getattr(self, "place_navigation_constraints", None)
             auth_route_active = str(getattr(
@@ -1574,7 +1624,7 @@ class GPBranchFrontierMixin:
         """Decide whether an ``inside`` branch should enter directly without U-turn."""
         if not getattr(self, "portal_auth_commit_in_place_enabled", False):
             return False, None, None
-        if task is None or auth is None or auth.state != "inside":
+        if task is None or auth is None or auth.state not in ("inside", "turning"):
             return False, None, None
         obs_tree = getattr(self, "gp_observation_tree", None)
         obs_junction = (
@@ -1613,10 +1663,34 @@ class GPBranchFrontierMixin:
         )
         if not has_stable:
             return False, None, live_eval
-        min_score = float(getattr(self, "portal_auth_early_commit_min_score", 0.45))
-        min_margin = float(getattr(self, "portal_auth_early_commit_min_margin", 0.25))
+        neg_count = int((live_eval or {}).get("negative_instance_count", 0) or 0)
+        if neg_count > 0:
+            return False, None, live_eval
+        min_stable_frames = max(
+            1, int(getattr(self, "portal_auth_early_commit_min_stable_frames", 1))
+        )
+        stable_frames = int((live_eval or {}).get("stable_frame_count", 0) or 0)
+        det_conf = float((live_eval or {}).get("detector_confidence_score") or 0.0)
+        min_det_conf = float(
+            getattr(self, "portal_auth_early_commit_min_detector_conf", 0.60)
+        )
+        min_score = float(getattr(self, "portal_auth_early_commit_min_score", 0.16))
+        min_margin = float(getattr(self, "portal_auth_early_commit_min_margin", 0.15))
         baseline = 0.0 if best_sibling is None else best_sibling
-        if live_score >= min_score and (live_score - baseline) >= min_margin:
+        score_commit = (
+            stable_frames >= min_stable_frames
+            and det_conf >= min_det_conf
+            and live_score >= min_score
+            and (live_score - baseline) >= min_margin
+        )
+        state_name = str(getattr(self, "lste_state_name", "") or "").upper()
+        state_subtype = str(getattr(self, "lste_state_subtype", "") or "")
+        sus_commit = (
+            state_name in ("SUSPICIOUS", "LOCKED")
+            and state_subtype in ("Sus-A", "Sus-B", "")
+            and live_score > 0.0
+        )
+        if score_commit or sus_commit:
             return True, "high_positive_early_commit", live_eval
         return False, None, live_eval
 
@@ -1761,6 +1835,17 @@ class GPBranchFrontierMixin:
                             getattr(self, "place_departure", None), "active", False)),
                     )
         elif auth.state == "turning":
+            task = getattr(self, "junction_portal_authentication", None)
+            should_commit, commit_reason, _live_eval = self._should_commit_in_place(task, auth)
+            if should_commit and self._can_commit_in_place_spatially(auth):
+                if auth.commit_in_place(
+                    auth.frontier_count_left, auth.frontier_count_right, commit_reason
+                ):
+                    portal = self._register_authenticated_gp_portal(auth, now)
+                    if portal is not None and self._commit_portal_in_place_entry(
+                        task, auth, portal, commit_reason, now=now,
+                    ):
+                        return
             auth.update_rotation(float(pose.theta), stable_samples=3)
             if auth.rotation_ready and auth.finish_turn(float(pose.theta)):
                 self.active_portal_authentication_phase = "returning"
@@ -2141,6 +2226,16 @@ class GPBranchFrontierMixin:
                         node_id=int(auth.node_id), branch_id=int(auth.branch_id),
                         minimum_depth=round(minimum_depth, 3),
                     )
+                    task = getattr(self, "junction_portal_authentication", None)
+                    has_other_pending = bool(
+                        task is not None
+                        and callable(getattr(task, "has_pending_other_than", None))
+                        and task.has_pending_other_than(auth.branch_id)
+                    )
+                    if getattr(self, "active_semantic_room", None) is not None and not has_other_pending:
+                        auth.fail("no_reachable_interior_entry_goal")
+                        self.finish_portal_authentication_branch(now=rospy.get_time())
+                        return None
                     pose = getattr(self, "pose_odom", None)
                     pose_xy = None if pose is None else (float(pose.x), float(pose.y))
                     if not auth.request_failure_return(

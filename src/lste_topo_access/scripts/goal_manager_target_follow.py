@@ -102,7 +102,8 @@ class GoalManagerTargetFollowMixin:
             and ready_id != pending_id
         ):
             requested_at = float(getattr(self, "frontier_replan_requested_at", 0.0) or 0.0)
-            if requested_at > 0.0 and float(now) - requested_at < 8.0:
+            dedup_sec = float(getattr(self, "target_reinspection_replan_dedup_seconds", 8.0) or 8.0)
+            if requested_at > 0.0 and float(now) - requested_at < dedup_sec:
                 return None
 
         attempts = int(getattr(self, "target_reinspection_attempts", 0) or 0)
@@ -110,7 +111,9 @@ class GoalManagerTargetFollowMixin:
         if since is None:
             since = float(now)
             self.target_reinspection_since = since
-        if attempts >= 3 or (float(now) - float(since)) >= 25.0:
+        max_attempts = int(getattr(self, "target_reinspection_max_attempts", 3) or 3)
+        max_sec = float(getattr(self, "target_reinspection_timeout_seconds", 25.0) or 25.0)
+        if attempts >= max_attempts or (float(now) - float(since)) >= max_sec:
             self.target_reinspection_pending = False
             self.target_reinspection_attempts = 0
             self.target_reinspection_since = None
@@ -289,6 +292,51 @@ class GoalManagerTargetFollowMixin:
             # The bridge cancelled this action. Re-publishing the failed pose
             # under another source would turn a recovery wait into a retry.
             return True, None
+
+        latest_state = getattr(self, "latest_state_msg", None)
+        is_locked = bool(
+            latest_state is not None and int(getattr(latest_state, "state", 0) or 0) == 2
+        )
+        last_seen = getattr(self, "target_last_seen", None)
+        if (
+            is_locked
+            and last_seen is not None
+            and (float(now) - float(last_seen)) <= 1.0
+        ):
+            had_aux = (
+                not self.target_follow_confirmed
+                or getattr(self, "target_parallax_goal", None) is not None
+                or getattr(self, "target_reacquire_goal", None) is not None
+            )
+            self.target_parallax_goal = None
+            self.target_parallax_active_side = ""
+            self.target_parallax_completed = True
+            self.target_reacquire_goal = None
+            self.target_reacquire_started = None
+            self.target_follow_confirmed = True
+            track_id = str(getattr(self, "target_track_id", "") or "")
+            if track_id:
+                approach_tx = getattr(self, "target_approach_transaction", None)
+                if approach_tx is not None and callable(getattr(approach_tx, "begin", None)):
+                    approach_tx.begin(
+                        track_id,
+                        now,
+                        target_epoch=int(getattr(self, "target_track_sequence", 0) or 0),
+                    )
+                obs_gate = getattr(self, "target_observation_gate", None)
+                if obs_gate is not None and callable(getattr(obs_gate, "confirm", None)):
+                    obs_gate.confirm(
+                        track_id,
+                        int(getattr(self, "target_detector_frame_epoch", 0) or 0),
+                        now,
+                    )
+            if had_aux:
+                pub = getattr(self, "publish_goal_arbitration", None)
+                if callable(pub):
+                    pub(
+                        "target_locked_preempted_auxiliary_route",
+                        target_track_id=str(getattr(self, "target_track_id", "") or ""),
+                    )
 
         if not self.target_follow_confirmed:
             return self._handle_unconfirmed_target_candidate(now)

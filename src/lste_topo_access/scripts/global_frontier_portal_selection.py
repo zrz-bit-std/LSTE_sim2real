@@ -5,6 +5,7 @@ import math
 from clock_provider import now_for
 from global_frontier_portal_admission import GlobalFrontierPortalAdmissionMixin
 from global_frontier_portal_belief import PortalHypothesisLedger
+from global_frontier_portal_crossing import portal_crossing_depth
 from global_frontier_graph_executive import choose_graph_action
 from global_frontier_portal_decision import (
     PortalDecisionCandidate,
@@ -138,7 +139,23 @@ class GlobalFrontierPortalSelectionMixin(GlobalFrontierPortalAdmissionMixin):
                         )
                     except (TypeError, ValueError, AttributeError):
                         preferred_matches = False
-                    if not preferred_matches:
+                    own_certified_hypothesis = False
+                    raw_source_hyp_id = getattr(source, "hypothesis_id", None)
+                    if raw_source_hyp_id is not None:
+                        try:
+                            source_hyp_int = int(raw_source_hyp_id)
+                            if source_hyp_int != int(crossed_gate.get("id", -1)):
+                                source_rec = ledger.get(source_hyp_int)
+                                if (
+                                    isinstance(source_rec, dict)
+                                    and source_rec.get("state") == "certified"
+                                    and source_rec.get("destination_place_id") is None
+                                    and int(source_rec.get("source_place_id") or -1) == int(source_place_id)
+                                ):
+                                    own_certified_hypothesis = True
+                        except (TypeError, ValueError, AttributeError):
+                            own_certified_hypothesis = False
+                    if not preferred_matches and not own_certified_hypothesis:
                         reports = getattr(
                             self, "_portal_hypothesis_suppression_reports", None,
                         )
@@ -1295,7 +1312,15 @@ class GlobalFrontierPortalSelectionMixin(GlobalFrontierPortalAdmissionMixin):
                     dx_p = float(portal_x) - float(gate_xy_tmp[0])
                     dy_p = float(portal_y) - float(gate_xy_tmp[1])
                     cur_d = math.hypot(dx_p, dy_p)
-                    req_d = float(getattr(self, "portal_crossing_depth", 0.35) or 0.35)
+                    portal_rec = None
+                    src_hid = getattr(source, "hypothesis_id", None)
+                    ledger = getattr(self, "portal_hypothesis_ledger", None)
+                    if ledger is not None and src_hid is not None:
+                        get_rec = getattr(ledger, "get", None)
+                        portal_rec = get_rec(src_hid) if callable(get_rec) else None
+                    req_d = portal_crossing_depth(
+                        getattr(self, "clearance", 0.45), portal_rec,
+                    )
                     target_d = req_d + teb_tol + 0.15
                     if 1e-6 < cur_d < target_d:
                         ux_p, uy_p = dx_p / cur_d, dy_p / cur_d
