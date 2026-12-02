@@ -277,6 +277,20 @@ class GlobalFrontierObservationCoverageMixin:
                 float(self.pose_odom.x),
                 float(self.pose_odom.y),
             )
+        source_probe_active = (
+            getattr(self, "active_portal_probe_id", None) is not None
+        )
+        probe_ledger = getattr(self, "portal_probe_ledger", None)
+        active_probe = (
+            None
+            if probe_ledger is None or not source_probe_active
+            else probe_ledger.get(self.active_portal_probe_id)
+        )
+        is_destination_probe = bool(
+            isinstance(active_probe, dict)
+            and str(active_probe.get("active_phase", "")).strip().lower()
+            == "destination"
+        )
         region = self.region_memory.endpoint_observed(
             x,
             y,
@@ -284,20 +298,11 @@ class GlobalFrontierObservationCoverageMixin:
             component=component,
             region_id=region_id,
             retain_for_target=bool(self.target_region_claim_active),
-            physical_xy=physical_xy,
+            physical_xy=(None if is_destination_probe else physical_xy),
         )
         if region is not None:
             settle_probe = getattr(self, "settle_active_portal_probe", None)
-            source_probe_active = (
-                getattr(self, "active_portal_probe_id", None) is not None
-            )
             if settle_probe is not None:
-                probe_ledger = getattr(self, "portal_probe_ledger", None)
-                active_probe = (
-                    None
-                    if probe_ledger is None or not source_probe_active
-                    else probe_ledger.get(self.active_portal_probe_id)
-                )
                 # The probe ledger is a typed transaction. A source-side
                 # viewpoint only proves that the opening was reached; a
                 # destination-side viewpoint is the distinct observation

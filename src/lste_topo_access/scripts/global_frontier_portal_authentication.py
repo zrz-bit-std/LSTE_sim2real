@@ -1602,6 +1602,93 @@ class GlobalFrontierPortalAuthenticationMixin:
                     sib_portal["negative_instance_count"] = int(
                         sib_room.get("negative_instance_count", 0) or 0
                     )
+                    sib_already_entered = bool(
+                        int(sib_portal.get("crossing_count", 0) or 0) > 0
+                        or sib_portal.get("state") == "crossed"
+                        or sib_portal.get("commit_state") == "committed"
+                    )
+                    if (
+                        not bool(sib_portal.get("exploration_suppressed", False))
+                        and not sib_already_entered
+                    ):
+                        enter_dest = (
+                            None
+                            if region_memory is None
+                            else getattr(region_memory, "enter_new_portal_destination", None)
+                        )
+                        sib_dest_xy = (
+                            sib_portal.get("map_destination")
+                            or sib_portal.get("physical_destination")
+                        )
+                        if (
+                            sib_portal.get("destination_place_id") is None
+                            and callable(enter_dest)
+                            and isinstance(sib_dest_xy, (list, tuple))
+                            and len(sib_dest_xy) >= 2
+                        ):
+                            sib_dest_region, _sib_tier = enter_dest(
+                                float(sib_dest_xy[0]),
+                                float(sib_dest_xy[1]),
+                                now,
+                                component=None,
+                                entry_portal=(
+                                    sib_portal.get("map_gate")
+                                    or sib_portal.get("physical_gate")
+                                ),
+                                physical_xy=sib_portal.get("physical_destination"),
+                                physical_entry_portal=sib_portal.get("physical_gate"),
+                                source_place_id=sib_portal.get("source_place_id"),
+                            )
+                            if sib_dest_region is not None:
+                                sib_portal["destination_place_id"] = int(
+                                    sib_dest_region["id"]
+                                )
+                                sib_dest_region["semantic_score"] = sib_room.get("semantic_score")
+                                sib_dest_region["semantic_priority"] = sib_room.get("priority")
+                                sib_dest_region["labels"] = list(sib_room.get("labels", []))
+                                sib_dest_region["observed_by_portal_authentication"] = True
+                                sib_dest_region["last_reason"] = "observed_portal_destination_place"
+                                sib_room["place_id"] = int(sib_dest_region["id"])
+                                self.publish_status(
+                                    "portal_destination_place_created",
+                                    portal_id=int(sib_portal_id),
+                                    place_id=int(sib_dest_region["id"]),
+                                    gate=sib_portal.get("map_gate"),
+                                    inside=sib_portal.get("map_destination"),
+                                    source_place_id=sib_portal.get("source_place_id"),
+                                    semantic_score=sib_room.get("semantic_score"),
+                                    priority=sib_room.get("priority"),
+                                )
+                        sib_items = getattr(self, "place_work_items", None)
+                        sib_ensure = (
+                            None
+                            if sib_items is None
+                            else getattr(sib_items, "ensure_portal_entry", None)
+                        )
+                        if callable(sib_ensure):
+                            sib_goal = (
+                                sib_portal.get("physical_gate")
+                                or sib_portal.get("map_gate")
+                                or sib_portal.get("physical_destination")
+                            )
+                            sib_source = sib_portal.get("source_place_id") or source_place_id
+                            sib_prio = int(sib_room.get("priority") or 2)
+                            sib_score = float(
+                                sib_room.get("semantic_score")
+                                if sib_room.get("semantic_score") is not None
+                                else 0.0
+                            )
+                            sib_entry_id = sib_ensure(
+                                int(sib_portal_id),
+                                int(sib_source),
+                                sib_goal,
+                                sib_prio,
+                                sib_score,
+                                now,
+                            )
+                            if sib_entry_id is not None:
+                                sib_portal["semantic_entry_work_item_id"] = int(sib_entry_id)
+                                sib_room["work_item_ids"] = [int(sib_entry_id)]
 
         crossed = ledger.crossed(portal_id, now=now)
         if crossed is None:

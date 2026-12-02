@@ -1162,6 +1162,42 @@ class GlobalFrontierPortalEgressMixin:
             exit_getter = getattr(items, "place_exit_item", None)
             if callable(exit_getter):
                 exit_item = exit_getter(place_id)
+                now_val = float(getattr(snapshot, "now", 0.0) or 0.0)
+                if (
+                    isinstance(exit_item, dict)
+                    and int(exit_item.get("portal_id", -1))
+                    == int(hypothesis["id"])
+                    and str(exit_item.get("exit_state", "")) == "dormant"
+                ):
+                    ready_fn = getattr(self, "_place_exit_activation_ready", None)
+                    local_ready = (not callable(ready_fn)) or bool(
+                        ready_fn(int(place_id), now_val)
+                    )
+                    dfs = getattr(self, "place_dfs", None)
+                    children_done = True
+                    if dfs is not None and int(place_id) in getattr(dfs, "nodes", {}):
+                        children_done = all(
+                            dfs.nodes.get(cid, {}).get("state") == "completed"
+                            for cid in dfs.nodes[int(place_id)].get("children", ())
+                        )
+                    if local_ready and children_done:
+                        activate = getattr(items, "activate_place_exit", None)
+                        if callable(activate):
+                            activated = activate(
+                                int(exit_item["id"]),
+                                now=now_val,
+                                reason="durable_portal_egress_ready",
+                            )
+                            if isinstance(activated, dict):
+                                exit_item = activated
+                                self.publish_status(
+                                    "place_exit_ready",
+                                    work_item_id=int(exit_item["id"]),
+                                    place_id=int(place_id),
+                                    parent_place_id=exit_item.get("parent_place_id"),
+                                    portal_id=int(hypothesis["id"]),
+                                    reason="durable_portal_egress_ready",
+                                )
                 if (
                     isinstance(exit_item, dict)
                     and str(exit_item.get("exit_state", ""))

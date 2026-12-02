@@ -545,6 +545,7 @@ class GlobalFrontierPortalProbeLifecycleMixin:
                     int(existing["id"]),
                     now,
                 )
+                self._ensure_uncrossed_portal_crossing_obligation(existing, now)
                 return existing
 
         try:
@@ -613,6 +614,7 @@ class GlobalFrontierPortalProbeLifecycleMixin:
                 destination=[round(destination[0], 3), round(destination[1], 3)],
                 evidence_source="two_view_destination_probe",
             )
+        self._ensure_uncrossed_portal_crossing_obligation(hypothesis, now)
         self.publish_status(
             "portal_probe_promoted",
             portal_probe_id=int(record["id"]),
@@ -622,6 +624,79 @@ class GlobalFrontierPortalProbeLifecycleMixin:
             crossing_required=True,
         )
         return hypothesis
+
+    def _ensure_uncrossed_portal_crossing_obligation(self, hypothesis, now):
+        """Keep an uncrossed certified Portal backed by a destination Place and WI."""
+        if not isinstance(hypothesis, dict):
+            return
+        if (
+            bool(hypothesis.get("exploration_suppressed", False))
+            or int(hypothesis.get("crossing_count", 0) or 0) > 0
+            or hypothesis.get("state") == "crossed"
+            or hypothesis.get("commit_state") == "committed"
+        ):
+            return
+        portal_id = hypothesis.get("id")
+        source_place_id = hypothesis.get("source_place_id")
+        if portal_id is None or source_place_id is None:
+            return
+        if hypothesis.get("destination_place_id") is None:
+            rm = getattr(self, "region_memory", None)
+            enter_new = (
+                None if rm is None else getattr(rm, "enter_new_portal_destination", None)
+            )
+            dest_xy = (
+                hypothesis.get("map_destination")
+                or hypothesis.get("physical_destination")
+            )
+            if (
+                callable(enter_new)
+                and isinstance(dest_xy, (list, tuple))
+                and len(dest_xy) >= 2
+            ):
+                dest_region, _tier = enter_new(
+                    float(dest_xy[0]),
+                    float(dest_xy[1]),
+                    now,
+                    component=None,
+                    entry_portal=(
+                        hypothesis.get("map_gate")
+                        or hypothesis.get("physical_gate")
+                    ),
+                    physical_xy=hypothesis.get("physical_destination"),
+                    physical_entry_portal=hypothesis.get("physical_gate"),
+                    source_place_id=int(source_place_id),
+                )
+                if dest_region is not None:
+                    hypothesis["destination_place_id"] = int(dest_region["id"])
+                    dest_region["observed_by_portal_authentication"] = True
+                    dest_region["last_reason"] = "observed_portal_destination_place"
+        items = getattr(self, "place_work_items", None)
+        ensure_entry = (
+            None if items is None else getattr(items, "ensure_portal_entry", None)
+        )
+        entry_goal = (
+            hypothesis.get("physical_gate")
+            or hypothesis.get("map_gate")
+            or hypothesis.get("physical_destination")
+        )
+        if callable(ensure_entry) and entry_goal is not None:
+            prio = int(hypothesis.get("semantic_priority") or 2)
+            score = float(
+                hypothesis.get("semantic_score")
+                if hypothesis.get("semantic_score") is not None
+                else 0.0
+            )
+            entry_id = ensure_entry(
+                int(portal_id),
+                int(source_place_id),
+                entry_goal,
+                prio,
+                score,
+                now,
+            )
+            if entry_id is not None:
+                hypothesis["semantic_entry_work_item_id"] = int(entry_id)
 
     def _settle_portal_probe_work_item(self, record, now, reason):
         """Resolve the generic boundary only after Portal evidence is final."""

@@ -239,15 +239,41 @@ class GlobalFrontierPortalAdmissionMixin:
             if observed is not None:
                 covered_region = observed
 
-        is_covered_destination = (
-            covered_region is not None
+        current_source_id = getattr(self, "current_physical_place_id", None)
+        source_only_coverage = bool(
+            covered_region is None
+            or (
+                current_source_id is not None
+                and covered_region.get("id") is not None
+                and int(covered_region.get("id")) == int(current_source_id)
+            )
+        )
+        uncrossed_certified_witness = bool(
+            hypothesis is not None
+            and hypothesis.get("destination_place_id") is None
+            and int(hypothesis.get("crossing_count", 0) or 0) == 0
+            and not bool(hypothesis.get("exploration_suppressed", False))
+            and source_only_coverage
             and (
-                destination_tier in ("dormant", "ready_to_exit")
-                or covered_region.get("state") in (
-                    PLACE_DORMANT,
-                    PLACE_READY_TO_EXIT,
+                str(hypothesis.get("gp_authentication_state", "")).strip().lower()
+                == "completed"
+                or self._destination_has_live_unknown(request, component)
+            )
+        )
+
+        is_covered_destination = (
+            False
+            if (gp_virtual_witness or uncrossed_certified_witness)
+            else (
+                covered_region is not None
+                and (
+                    destination_tier in ("dormant", "ready_to_exit")
+                    or covered_region.get("state") in (
+                        PLACE_DORMANT,
+                        PLACE_READY_TO_EXIT,
+                    )
+                    or int(covered_region.get("endpoint_observations", 0)) > 0
                 )
-                or int(covered_region.get("endpoint_observations", 0)) > 0
             )
         )
         self.last_portal_destination_class = (

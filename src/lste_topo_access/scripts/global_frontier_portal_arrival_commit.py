@@ -242,9 +242,13 @@ class GlobalFrontierPortalArrivalCommitMixin:
         exit_item = None
         if callable(exit_getter) and room_place_id > 0:
             candidate = exit_getter(room_place_id)
-            if (
-                isinstance(candidate, dict)
-                and str(candidate.get("exit_state", "")) in ("ready", "returning")
+            if isinstance(candidate, dict) and (
+                str(candidate.get("exit_state", "")) in ("ready", "returning")
+                or (
+                    str(candidate.get("exit_state", "")) == "dormant"
+                    and int(candidate.get("portal_id", -1)) == int(portal_id)
+                    and self._covered_room_can_discard_unresolved(room_place_id)
+                )
             ):
                 exit_item = candidate
         unresolved_ids = (
@@ -378,6 +382,36 @@ class GlobalFrontierPortalArrivalCommitMixin:
                     place_dfs=dfs.snapshot(),
                 )
             return
+
+        if (
+            dfs is not None
+            and not unresolved_ids
+            and dfs.nodes.get(room_place_id, {}).get("state") == "exploring"
+            and self._covered_room_can_discard_unresolved(room_place_id)
+        ):
+            node = dfs.nodes.get(room_place_id, {})
+            if (
+                node.get("parent_id") == int(destination_place_id)
+                and node.get("portal_id") == int(portal_id)
+                and dfs.ready_to_return(
+                    room_place_id,
+                    unresolved_work=(),
+                    pending_portals=(),
+                    frontier_count=0,
+                    projection_complete=True,
+                )
+            ):
+                if exit_item is None and callable(exit_getter) and room_place_id > 0:
+                    dormant_candidate = exit_getter(room_place_id)
+                    if (
+                        isinstance(dormant_candidate, dict)
+                        and int(dormant_candidate.get("portal_id", -1)) == int(portal_id)
+                        and str(dormant_candidate.get("exit_state", "")) == "dormant"
+                    ):
+                        exit_item = dormant_candidate
+                mark = getattr(dfs, "mark_returning", None)
+                if callable(mark):
+                    mark(room_place_id, portal_id)
 
         if dfs is not None and not dfs.return_to_parent(room_place_id, destination_place_id, portal_id):
             # The robot is physically back in the parent, but the DFS node never

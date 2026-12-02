@@ -848,6 +848,9 @@ class GlobalFrontierSelectionContextMixin:
                         reason="sustained_pass_no_positive_clues",
                     )
             active_sus_hotspots = ()
+            hs_map = getattr(self, "_active_sus_hotspot_xys_by_place", None)
+            if hs_map is None:
+                hs_map = self._active_sus_hotspot_xys_by_place = {}
             if (
                 source_place_id is not None
                 and int(source_place_id) in getattr(self, "place_sus_locked", ())
@@ -872,37 +875,15 @@ class GlobalFrontierSelectionContextMixin:
                             c for c in _hotspots.clusters(int(source_place_id))
                             if int(c.get("hits", 0)) >= 2
                         ]
-                        hs_xys = [(float(c["x"]), float(c["y"])) for c in all_hs]
-                        kept_supports = []
-                        for s in supports:
-                            anchor = getattr(s, "anchor_xy", None)
-                            if anchor is None:
-                                kept_supports.append(s)
-                                continue
-                            phys_anchor = (
-                                anchor if map_to_physical_xy is None
-                                else map_to_physical_xy(float(anchor[0]), float(anchor[1]))
-                            )
-                            if phys_anchor is None or any(
-                                math.hypot(float(phys_anchor[0]) - hx, float(phys_anchor[1]) - hy) <= 3.0
-                                for hx, hy in hs_xys
-                            ):
-                                kept_supports.append(s)
-                        supports = tuple(kept_supports)
-                        prune_non_hs = getattr(ledger, "prune_non_hotspot_observations", None)
-                        pruned_ids = (
-                            prune_non_hs(int(source_place_id), hs_xys, keep_radius=3.0, now=now)
-                            if callable(prune_non_hs) else []
+                        hs_map[int(source_place_id)] = tuple(
+                            (float(c["x"]), float(c["y"])) for c in all_hs
                         )
-                        if pruned_ids:
-                            pub = getattr(self, "publish_status", None)
-                            if callable(pub):
-                                pub(
-                                    "sus_place_non_hotspot_wis_pruned",
-                                    place_id=int(source_place_id),
-                                    pruned_wi_ids=list(pruned_ids),
-                                    active_hotspot_count=len(active_sus_hotspots),
-                                )
+                    else:
+                        hs_map.pop(int(source_place_id), None)
+                else:
+                    hs_map.pop(int(source_place_id), None)
+            elif source_place_id is not None:
+                hs_map.pop(int(source_place_id), None)
             work_item_cells, work_item_details = ledger.reconcile(
                 source_place_id,
                 supports,
