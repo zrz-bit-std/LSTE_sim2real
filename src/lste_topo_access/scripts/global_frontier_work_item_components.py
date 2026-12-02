@@ -80,20 +80,29 @@ def _unknown_neighbours(frontier_cells, unknown):
 
 
 def _is_pinched_wall_gap(occupied, row, col):
-    """Return True when (row, col) is a 1-cell pinhole or diagonal wall seam."""
+    """Return True when (row, col) sits inside a 1- or 2-cell wall seam."""
     if occupied is None:
         return False
     rows, cols = occupied.shape
     if row <= 0 or row >= rows - 1 or col <= 0 or col >= cols - 1:
         return False
-    if occupied[row - 1, col] and occupied[row + 1, col]:
-        return True
-    if occupied[row, col - 1] and occupied[row, col + 1]:
-        return True
-    if occupied[row - 1, col - 1] and occupied[row + 1, col + 1]:
-        return True
-    if occupied[row - 1, col + 1] and occupied[row + 1, col - 1]:
-        return True
+    for dr, dc in ((1, 0), (0, 1), (1, 1), (1, -1)):
+        d_pos = None
+        for step in (1, 2):
+            nr, nc = row + step * dr, col + step * dc
+            if 0 <= nr < rows and 0 <= nc < cols and occupied[nr, nc]:
+                d_pos = step
+                break
+        if d_pos is None:
+            continue
+        d_neg = None
+        for step in (1, 2):
+            nr, nc = row - step * dr, col - step * dc
+            if 0 <= nr < rows and 0 <= nc < cols and occupied[nr, nc]:
+                d_neg = step
+                break
+        if d_neg is not None and (d_pos + d_neg) <= 3:
+            return True
     return False
 
 

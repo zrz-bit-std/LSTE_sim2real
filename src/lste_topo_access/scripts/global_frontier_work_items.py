@@ -860,6 +860,32 @@ class PlaceWorkItemLedger:
             pruned.append(int(item["id"]))
         return pruned
 
+    def prune_corner_work_items(self, place_id, evaluator, now=0.0):
+        """Resolve idle unresolved frontier WIs whose anchor is now a corner dead-end."""
+        if place_id is None or not callable(evaluator):
+            return ()
+        try:
+            pid = int(place_id)
+        except (TypeError, ValueError):
+            return ()
+        pruned = []
+        for item in self._items.values():
+            if (
+                int(item.get("place_id", -1)) != pid
+                or item.get("kind", "frontier_observation") != "frontier_observation"
+                or item.get("state") != WORK_UNRESOLVED
+                or item.get("active_attempt_id") is not None
+            ):
+                continue
+            reason = evaluator(item)
+            if not reason:
+                continue
+            item["state"] = WORK_RESOLVED
+            item["last_reason"] = str(reason)
+            item["updated_at"] = float(now)
+            pruned.append((int(item["id"]), str(reason)))
+        return tuple(pruned)
+
     def resolve_semantic_hotspot(
         self, place_id, cluster_id, now=0.0, reason="hotspot_inspected",
     ):
@@ -1686,6 +1712,14 @@ class PlaceWorkItemLedger:
                     "y": item.get("y"),
                     "anchor_xy": item.get("anchor_xy"),
                     "normal_xy": item.get("normal_xy"),
+                    "preferred_viewpoint_xy": (
+                        None
+                        if item.get("preferred_viewpoint_xy") is None
+                        else [
+                            float(item["preferred_viewpoint_xy"][0]),
+                            float(item["preferred_viewpoint_xy"][1]),
+                        ]
+                    ),
                     "support_cell_count": len(item.get("support_cells", ())),
                     "place_boundary_xy": item.get("place_boundary_xy"),
                     "active_attempt_id": (

@@ -176,10 +176,10 @@
   <arg name="wi_min_gap_width_m" default="0.70"/>
   <arg name="wi_open_space_relocation_enabled" default="true"/>
   <arg name="wi_corner_filter_enabled" default="true"/>
-  <arg name="wi_corner_radius_m" default="0.85"/>
-  <arg name="wi_corner_max_arc_span_m" default="0.75"/>
-  <arg name="wi_wall_backed_corner_ray_m" default="1.4"/>
-  <arg name="wi_min_wall_clearance_m" default="0.60"/>
+  <arg name="wi_corner_radius_m" default="1.35"/>
+  <arg name="wi_corner_max_arc_span_m" default="1.80"/>
+  <arg name="wi_wall_backed_corner_ray_m" default="1.60"/>
+  <arg name="wi_min_wall_clearance_m" default="0.75"/>
   <arg name="pass_policy_enabled" default="true"/>
   <arg name="room_pass_min_seconds" default="6.0"/>
   <arg name="room_pass_max_seconds" default="8.0"/>

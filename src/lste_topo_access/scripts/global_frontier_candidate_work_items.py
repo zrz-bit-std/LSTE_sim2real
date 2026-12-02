@@ -119,11 +119,17 @@ class GlobalFrontierCandidateWorkItemMixin:
         anchor_cell,
         resolution,
         min_clearance_m,
-        max_push_m=0.90,
+        max_push_m=1.60,
+        semantic_hotspot_rc=(),
+        corner_radius_m=1.35,
     ):
-        """Search nearby reachable cells for higher wall clearance and valid line of sight."""
+        """Search nearby reachable cells for unenclosed, off-wall, high-visibility viewpoints."""
         if steps is None or occupied_grid is None:
             return None
+        from global_frontier_pass_policy import (
+            cell_corner_enclosure,
+            viewpoint_camera_visibility_score,
+        )
         res = max(1e-6, float(resolution))
         r_push = max(1, int(math.ceil(float(max_push_m) / res)))
         r0 = max(0, int(row) - r_push)
@@ -135,7 +141,17 @@ class GlobalFrontierCandidateWorkItemMixin:
         reachable = np.argwhere(steps[r0:r1, c0:c1] >= 0)
         if reachable.size == 0:
             return None
-        base_clr = self._cell_obstacle_clearance_m(occupied_grid, row, col, res, max_radius_m=1.2)
+        base_clr = self._cell_obstacle_clearance_m(occupied_grid, row, col, res, max_radius_m=1.3)
+        base_enclosed, _bh, _bm = cell_corner_enclosure(
+            occupied_grid, row, col, res, radius_m=float(corner_radius_m),
+        )
+        base_vis = 0.0
+        if anchor_cell is not None:
+            base_vis, _, _, _ = viewpoint_camera_visibility_score(
+                (row, col), anchor_cell, occupied_grid, res,
+                semantic_hotspot_rc=semantic_hotspot_rc,
+            )
+        min_anchor_dist = 0.40 if float(min_clearance_m) <= 0.60 else 0.65
         best = None
         best_key = None
         for lr, lc in reachable:
@@ -145,12 +161,23 @@ class GlobalFrontierCandidateWorkItemMixin:
                 continue
             nx, ny = self.cell_xy(message, nr, nc)
             dist_anchor = math.hypot(float(nx) - float(anchor[0]), float(ny) - float(anchor[1]))
-            if dist_anchor < 0.40 or dist_anchor > 2.20:
+            if dist_anchor < min_anchor_dist or dist_anchor > 2.80:
                 continue
             clr = self._cell_obstacle_clearance_m(
-                occupied_grid, nr, nc, res, max_radius_m=max(1.2, float(min_clearance_m) + 0.4),
+                occupied_grid, nr, nc, res, max_radius_m=max(1.3, float(min_clearance_m) + 0.4),
             )
-            if clr <= base_clr + 0.05:
+            new_enclosed, _nh, _nm = cell_corner_enclosure(
+                occupied_grid, nr, nc, res, radius_m=float(corner_radius_m),
+            )
+            vis_score = 0.0
+            if anchor_cell is not None:
+                vis_score, _, _, _ = viewpoint_camera_visibility_score(
+                    (nr, nc), anchor_cell, occupied_grid, res,
+                    semantic_hotspot_rc=semantic_hotspot_rc,
+                )
+            un_enclosed_gain = bool(base_enclosed and not new_enclosed and clr >= min(base_clr - 0.05, float(min_clearance_m)))
+            vis_gain = bool((vis_score >= base_vis + 0.45) and clr >= float(min_clearance_m))
+            if clr <= base_clr + 0.05 and not un_enclosed_gain and not vis_gain:
                 continue
             los_ok = True
             if known_free_grid is not None and anchor_cell is not None:
@@ -163,13 +190,13 @@ class GlobalFrontierCandidateWorkItemMixin:
             if not los_ok:
                 continue
             key = (
+                0 if new_enclosed else 1,
                 1 if clr >= float(min_clearance_m) else 0,
-                round(min(clr, 1.2), 2),
-                -abs(dist_anchor - 1.0),
+                2.0 * round(min(clr, 1.05), 2) + 0.35 * round(vis_score, 2) - 0.15 * abs(dist_anchor - 1.65),
             )
             if best_key is None or key > best_key:
                 best_key = key
-                best = (nr, nc, clr)
+                best = (nr, nc, clr, new_enclosed, vis_score)
         return best
 
     def _work_item_map_anchor(self, request, item):
@@ -410,6 +437,7 @@ class GlobalFrontierCandidateWorkItemMixin:
             known_free_grid = getattr(request, "known_free", None)
             pose_odom = getattr(self, "pose_odom", None)
             anchor_cell = None
+            origin_xy = None
             if relocate_open_space and known_free_grid is not None:
                 origin_pos = getattr(getattr(message, "info", None), "origin", None)
                 origin_xy = getattr(origin_pos, "position", None)
@@ -418,9 +446,32 @@ class GlobalFrontierCandidateWorkItemMixin:
                         int(math.floor((anchor[1] - float(origin_xy.y)) / resolution)),
                         int(math.floor((anchor[0] - float(origin_xy.x)) / resolution)),
                     )
-            min_wall_clearance = float(getattr(self, "wi_min_wall_clearance_m", 0.60))
+            min_wall_clearance = float(getattr(self, "wi_min_wall_clearance_m", 0.75))
+            corner_radius_m = float(getattr(self, "wi_corner_radius_m", 1.35))
+            semantic_hotspot_rc = ()
+            hotspots_mem = getattr(self, "semantic_hotspots", None)
+            if hotspots_mem is not None and place_id is not None and origin_xy is not None:
+                hs_pts = []
+                hdr = getattr(message, "header", None)
+                m_frame = getattr(hdr, "frame_id", "map") or "map"
+                proj_fac = getattr(self, "planar_xy_projector", None)
+                proj = proj_fac(m_frame, "odom") if proj_fac is not None else None
+                for cl in hotspots_mem._clusters_by_place.get(int(place_id), ()):
+                    try:
+                        hx, hy = float(cl["x"]), float(cl["y"])
+                        mxy = proj(hx, hy) if proj is not None else (hx, hy)
+                    except Exception:
+                        mxy = None
+                    if mxy is None:
+                        continue
+                    hc = int(math.floor((float(mxy[0]) - float(origin_xy.x)) / resolution))
+                    hr = int(math.floor((float(mxy[1]) - float(origin_xy.y)) / resolution))
+                    if 0 <= hr < steps.shape[0] and 0 <= hc < steps.shape[1]:
+                        hs_pts.append((hr, hc))
+                semantic_hotspot_rc = tuple(hs_pts)
             desired_ladder = list(self._viewpoint_ladder(anchor, normal, depth))
-            preferred_vp = self._work_item_map_preferred_viewpoint(request, item)
+            pref_fn = getattr(self, "_work_item_map_preferred_viewpoint", None)
+            preferred_vp = pref_fn(request, item) if callable(pref_fn) else None
             if preferred_vp is not None:
                 desired_ladder.insert(0, ("preferred_open_space", preferred_vp))
 
@@ -523,12 +574,27 @@ class GlobalFrontierCandidateWorkItemMixin:
                     selected = cand_tuple
                     break
                 # Score open-space clearance, line-of-sight, and heading alignment
-                clearance_m = (
-                    1.2
-                    if occupied_grid is None
-                    else self._cell_obstacle_clearance_m(occupied_grid, row, col, resolution, max_radius_m=1.2)
+                from global_frontier_pass_policy import (
+                    cell_corner_enclosure,
+                    viewpoint_camera_visibility_score,
                 )
-                if clearance_m < min_wall_clearance and occupied_grid is not None:
+                clearance_m = (
+                    1.3
+                    if occupied_grid is None
+                    else self._cell_obstacle_clearance_m(occupied_grid, row, col, resolution, max_radius_m=1.3)
+                )
+                base_enclosed = False
+                base_vis = 0.0
+                if occupied_grid is not None:
+                    base_enclosed, _bh, _bm = cell_corner_enclosure(
+                        occupied_grid, row, col, resolution, radius_m=corner_radius_m,
+                    )
+                    if anchor_cell is not None:
+                        base_vis, _, _, _ = viewpoint_camera_visibility_score(
+                            (row, col), anchor_cell, occupied_grid, resolution,
+                            semantic_hotspot_rc=semantic_hotspot_rc,
+                        )
+                if (clearance_m < max(min_wall_clearance, 0.85) or base_enclosed) and occupied_grid is not None:
                     pushed = self._push_viewpoint_away_from_wall(
                         message,
                         strict_steps if strict_steps is not None else steps,
@@ -540,6 +606,8 @@ class GlobalFrontierCandidateWorkItemMixin:
                         anchor_cell,
                         resolution,
                         min_wall_clearance,
+                        semantic_hotspot_rc=semantic_hotspot_rc,
+                        corner_radius_m=corner_radius_m,
                     )
                     if pushed is None and strict_steps is not None:
                         pushed = self._push_viewpoint_away_from_wall(
@@ -553,9 +621,11 @@ class GlobalFrontierCandidateWorkItemMixin:
                             anchor_cell,
                             resolution,
                             min_wall_clearance,
+                            semantic_hotspot_rc=semantic_hotspot_rc,
+                            corner_radius_m=corner_radius_m,
                         )
                     if pushed is not None:
-                        p_row, p_col, p_clr = pushed
+                        p_row, p_col, p_clr, p_enclosed, p_vis = pushed
                         px, py = self.cell_xy(message, p_row, p_col)
                         p_costmap = self.candidate_costmap_distance(request.validation, px, py)
                         if request.validation is None or p_costmap is not None:
@@ -590,7 +660,14 @@ class GlobalFrontierCandidateWorkItemMixin:
                                         p_strat, retry, p_cand,
                                     )
                                     ladder_candidates.append((
-                                        (1, 1 if p_clr >= min_wall_clearance else 0, round(min(p_clr, 1.2), 2), -round(p_head, 2), -p_path),
+                                        (
+                                            1,
+                                            0 if p_enclosed else 1,
+                                            1 if p_clr >= min_wall_clearance else 0,
+                                            2.0 * round(min(p_clr, 1.05), 2) + 0.35 * round(p_vis, 2) - 0.25 * round(abs(math.hypot(px - float(anchor[0]), py - float(anchor[1])) - 1.4), 2),
+                                            -round(p_head, 2),
+                                            -p_path,
+                                        ),
                                         p_tuple,
                                     ))
                 los_ok = True
@@ -614,8 +691,9 @@ class GlobalFrontierCandidateWorkItemMixin:
                 ladder_candidates.append((
                     (
                         1 if los_ok else 0,
+                        0 if base_enclosed else 1,
                         1 if clearance_m >= min_wall_clearance else 0,
-                        round(min(clearance_m, 1.2), 2),
+                        2.0 * round(min(clearance_m, 1.05), 2) + 0.35 * round(base_vis, 2) - 0.25 * round(abs(math.hypot(float(x) - float(anchor[0]), float(y) - float(anchor[1])) - 1.4), 2),
                         -round(heading_pen, 2),
                         -path_distance,
                     ),
@@ -902,6 +980,38 @@ class GlobalFrontierCandidateWorkItemMixin:
             if item_kind == "semantic_hotspot":
                 hs_unreach.pop(item_id, None)
             row, col, x, y, costmap_distance, path_distance, physical, strategy, retry, candidate = selected
+            if (
+                item_kind == "frontier_observation"
+                and occupied_grid is not None
+                and anchor_cell is not None
+            ):
+                from dataclasses import replace as _dc_replace
+                from global_frontier_pass_policy import viewpoint_camera_visibility_score
+                _vs, _od, _hs, _yaw_rc = viewpoint_camera_visibility_score(
+                    (row, col), anchor_cell, occupied_grid, resolution,
+                    semantic_hotspot_rc=semantic_hotspot_rc,
+                )
+                if _yaw_rc is not None:
+                    _mdx, _mdy = float(_yaw_rc[1]), float(_yaw_rc[0])
+                    if request.map_to_physical_xy is not None:
+                        _p0 = request.map_to_physical_xy(float(x), float(y))
+                        _p1 = request.map_to_physical_xy(float(x) + _mdx, float(y) + _mdy)
+                        if _p0 is not None and _p1 is not None:
+                            _pdx = float(_p1[0]) - float(_p0[0])
+                            _pdy = float(_p1[1]) - float(_p0[1])
+                            _plen = math.hypot(_pdx, _pdy)
+                            if _plen > 1e-6:
+                                candidate = _dc_replace(
+                                    candidate,
+                                    work_item_normal_xy=(_pdx / _plen, _pdy / _plen),
+                                )
+                    else:
+                        _mlen = math.hypot(_mdx, _mdy)
+                        if _mlen > 1e-6:
+                            candidate = _dc_replace(
+                                candidate,
+                                work_item_normal_xy=(_mdx / _mlen, _mdy / _mlen),
+                            )
             candidates.append((int(row), int(col), candidate))
             report["candidate_count"] += 1
             audit["strategy"] = strategy

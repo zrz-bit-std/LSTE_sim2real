@@ -204,10 +204,10 @@ class GlobalFrontierExplorationConfigurationMixin:
         self.wi_corner_filter_enabled = str(
             gp("~wi_corner_filter_enabled", True)
         ).strip().lower() in ("1", "true", "yes", "on")
-        self.wi_corner_radius_m = max(0.30, float(gp("~wi_corner_radius_m", 0.85)))
-        self.wi_corner_max_arc_span_m = max(0.20, float(gp("~wi_corner_max_arc_span_m", 0.75)))
-        self.wi_wall_backed_corner_ray_m = max(0.40, float(gp("~wi_wall_backed_corner_ray_m", 1.4)))
-        self.wi_min_wall_clearance_m = max(0.30, float(gp("~wi_min_wall_clearance_m", 0.60)))
+        self.wi_corner_radius_m = max(0.30, float(gp("~wi_corner_radius_m", 1.35)))
+        self.wi_corner_max_arc_span_m = max(0.20, float(gp("~wi_corner_max_arc_span_m", 1.80)))
+        self.wi_wall_backed_corner_ray_m = max(0.40, float(gp("~wi_wall_backed_corner_ray_m", 1.60)))
+        self.wi_min_wall_clearance_m = max(0.30, float(gp("~wi_min_wall_clearance_m", 0.75)))
         self.pass_policy_enabled = str(
             gp("~pass_policy_enabled", True)
         ).strip().lower() in ("1", "true", "yes", "on")

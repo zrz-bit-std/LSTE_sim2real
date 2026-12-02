@@ -286,5 +286,181 @@ class OffWallViewpointRelocationTest(unittest.TestCase):
         self.assertGreaterEqual(strict_steps[cand.row, cand.col], 0.0)
 
 
+    def test_two_cell_wall_seam_does_not_leak_unknown_patch(self):
+        from global_frontier_work_item_components import _local_unknown_patch
+        unknown = np.ones((20, 20), dtype=bool)
+        occ = np.zeros((20, 20), dtype=bool)
+        # Wall at row=10 with a 2-cell gap at col=10,11 (occupied at col=9 and col=12)
+        occ[10, :10] = True
+        occ[10, 12:] = True
+        unknown[10, :10] = False
+        unknown[10, 12:] = False
+        unknown[:10, :] = False
+        seeds = {(10, 10), (10, 11)}
+        patch = _local_unknown_patch(
+            unknown, seeds, {(9, 10), (9, 11)}, horizon_cells=10, occupied=occ,
+        )
+        self.assertFalse(any(r >= 11 for r, _c in patch))
+
+    def test_wide_room_corner_dropped_and_doorway_preserved(self):
+        from global_frontier_pass_policy import filter_frontier_supports
+        from global_frontier_work_item_components import ObservationSupport
+        res = 0.05  # 5 cm
+        occ = np.zeros((100, 100), dtype=bool)
+        # Room corner walls at r=10 and c=10
+        occ[10, 10:90] = True
+        occ[10:90, 10] = True
+        # Wide corner arc (span ~ 1.2 m = 24 cells) near (12, 12)..(30, 12)
+        corner_arc = frozenset((r, 12) for r in range(13, 35))
+        corner_sup = ObservationSupport(
+            frontier_cells=corner_arc,
+            support_cells=frozenset((r, 11) for r in range(13, 35)),
+            unknown_seed_cells=frozenset((r, 11) for r in range(13, 35)),
+        )
+        # 0.90 m doorway opening at r=70, c=50..68 (walls at r=70, c<50 and c>=68)
+        occ[70, 10:50] = True
+        occ[70, 68:90] = True
+        free = np.zeros((100, 100), dtype=bool)
+        free[11:70, 11:90] = True
+        free[occ] = False
+        unk = (~free) & (~occ)
+        door_arc = frozenset((69, c) for c in range(51, 67))
+        door_sup = ObservationSupport(
+            frontier_cells=door_arc,
+            support_cells=frozenset((r, c) for r in range(70, 95) for c in range(51, 67)),
+            unknown_seed_cells=frozenset((70, c) for c in range(51, 67)),
+        )
+        kept, dropped = filter_frontier_supports(
+            (corner_sup, door_sup), occ, res,
+            known_free=free, unknown=unk,
+            corner_filter_enabled=True,
+            corner_radius_m=1.35,
+            max_corner_arc_span_m=1.80,
+            is_child_room=True,
+        )
+        self.assertEqual(len(kept), 1)
+        self.assertEqual(kept[0], door_sup)
+        self.assertEqual(dropped[0][1], "room_corner_pocket")
+
+    def test_prune_corner_work_items_clears_stale_wall_corner_but_keeps_protected(self):
+        from global_frontier_pass_policy import anchor_is_corner_dead_end
+        from global_frontier_work_items import PlaceWorkItemLedger, WORK_RESOLVED, WORK_UNRESOLVED
+        res = 0.05
+        occ = np.zeros((100, 100), dtype=bool)
+        occ[10, 10:90] = True
+        occ[10:90, 10] = True
+        free = np.zeros((100, 100), dtype=bool)
+        free[11:90, 11:90] = True
+        unk = (~free) & (~occ)
+
+        ledger = PlaceWorkItemLedger(0.8, 0.8)
+        # Corner WI at (r=18, c=18) -> 0.40 m from both walls
+        wi_corner = ledger.ensure_place_work_item_for_test if hasattr(ledger, "ensure_place_work_item_for_test") else None
+        del wi_corner
+        from global_frontier_work_item_components import ObservationSupport
+        s_corner = ObservationSupport(
+            frontier_cells=frozenset([(18, 18), (18, 19), (19, 18)]),
+            support_cells=frozenset((r, c) for r in range(15, 20) for c in range(15, 20)),
+            anchor_xy=(18 * res, 18 * res),
+            normal_xy=(-0.7, -0.7),
+        )
+        s_hs = ObservationSupport(
+            frontier_cells=frozenset([(50, 18), (51, 18), (52, 18)]),
+            support_cells=frozenset((r, c) for r in range(48, 54) for c in range(15, 20)),
+            anchor_xy=(18 * res, 50 * res),
+            normal_xy=(-1.0, 0.0),
+        )
+        ledger.reconcile(2, (s_corner, s_hs), now=1.0)
+        hs_rc = ((50, 20),)
+
+        def _ev(item):
+            ax, ay = item["anchor_xy"]
+            return anchor_is_corner_dead_end(
+                (ay / res, ax / res),
+                item.get("normal_xy"),
+                free, unk, occ, res,
+                corner_radius_m=1.35,
+                semantic_hotspot_rc=hs_rc,
+                is_child_room=True,
+                active_frontier_rc=((50, 18),),
+            )
+
+        pruned = ledger.prune_corner_work_items(2, _ev, now=2.0)
+        self.assertEqual(len(pruned), 1)
+        self.assertEqual(pruned[0][1], "corner_dead_end_pruned")
+        snap = {w["id"]: w for w in ledger.snapshot()}
+        self.assertEqual(snap[pruned[0][0]]["state"], WORK_RESOLVED)
+        other = [w for wid, w in snap.items() if wid != pruned[0][0]][0]
+        self.assertEqual(other["state"], WORK_UNRESOLVED)
+
+    def test_corner_viewpoint_pushed_inward_toward_semantic_hotspot_and_nudges_yaw(self):
+        from global_frontier_candidate_work_items import GlobalFrontierCandidateWorkItemMixin
+        from global_frontier_planning_routes import GlobalFrontierPlanningRouteMixin
+        from global_frontier_work_items import PlaceWorkItemLedger
+
+        class Host(GlobalFrontierCandidateWorkItemMixin, GlobalFrontierPlanningRouteMixin):
+            def __init__(self):
+                self.place_work_items = PlaceWorkItemLedger(0.8, 0.8)
+                self.wi_open_space_relocation_enabled = True
+                self.wi_min_wall_clearance_m = 0.75
+                self.wi_corner_radius_m = 1.35
+                self.frontier_observation_depth = 1.2
+                self.active_reassociation_radius = 1.0
+                self.semantic_hotspots = SimpleNamespace(
+                    _clusters_by_place={2: [{"id": 1, "x": 3.2, "y": 3.2, "weight": 4.0}]}
+                )
+
+            def cell_xy(self, message, row, col):
+                res = float(message.info.resolution)
+                return (
+                    float(message.info.origin.position.x) + (float(col) + 0.5) * res,
+                    float(message.info.origin.position.y) + (float(row) + 0.5) * res,
+                )
+
+            def candidate_costmap_distance(self, validation, x, y):
+                del validation, x, y
+                return 1.0
+
+            def frontier_information(self, unknown, row, col):
+                del unknown, row, col
+                return 10.0
+
+        host = Host()
+        # Corner walls at r=0 and c=0 (x=0, y=0). Anchor at (1.0, 1.0), normal=(-0.7, -0.7)
+        # Normal ladder viewpoint at (1.0+0.85, 1.0+0.85)=(1.85, 1.85) has clearance 1.85?
+        # Place walls at r=6 (y=0.6) and c=6 (x=0.6), anchor at (1.0, 1.5), normal=(-1, 0)
+        # Normal viewpoint at (2.2, 1.5) -> pushed away from corner / toward hotspot at (3.2, 3.2)
+        host.place_work_items._new_item(
+            2, frozenset([(15, 10)]), 0.0, anchor_xy=(1.0, 1.5), normal_xy=(-1.0, 0.0),
+        )
+        free = np.ones((50, 50), dtype=bool)
+        occ = np.zeros((50, 50), dtype=bool)
+        occ[6, 6:45] = True
+        occ[6:45, 6] = True
+        free[occ] = False
+        steps = np.ones((50, 50), dtype=np.float32) * 5.0
+        steps[occ] = -1.0
+        msg = SimpleNamespace(
+            header=SimpleNamespace(frame_id="map"),
+            info=SimpleNamespace(resolution=0.1, origin=SimpleNamespace(position=SimpleNamespace(x=0.0, y=0.0))),
+        )
+        req = FrontierSelectionRequest(
+            message=msg, steps=steps, unknown=~free, occupied=occ, now=1.0,
+            excluded=None, validation=object(), robot_map=(2.5, 2.5),
+            heading_reference=0.0, max_heading_delta=None, route_seed=(25, 25),
+            semantic_hint=None, semantic_pursuit=False, preferred_steps=steps,
+            preferred_mask=steps >= 0, selection_tier="strict_clearance",
+            route_anchor_xy=(2.5, 2.5), score_path_from_steps=False,
+            components=SimpleNamespace(epoch=1), allowed_region_tiers=None,
+            allow_portal_transitions=False, known_free=free,
+        )
+        cands = host.pending_local_work_item_candidates(req, SimpleNamespace(source_place_id=2), None, None)
+        self.assertEqual(len(cands), 1)
+        cand = cands[0][2]
+        # Viewpoint should be pushed into open space (higher y/x toward hotspot, not near wall r=6)
+        self.assertGreater(cand.y, 1.5)
+        self.assertIsNotNone(cand.work_item_normal_xy)
+
+
 if __name__ == "__main__":
     unittest.main()
