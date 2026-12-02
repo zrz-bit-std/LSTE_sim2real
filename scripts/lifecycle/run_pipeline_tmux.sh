@@ -498,6 +498,11 @@ if [[ "${GLOBAL_FRONTIER_ENABLED,,}" == "true" || "$GLOBAL_FRONTIER_ENABLED" == 
       wi_min_support_cells:=$GLOBAL_FRONTIER_WI_MIN_SUPPORT_CELLS \
       wi_min_gap_width_m:=$GLOBAL_FRONTIER_WI_MIN_GAP_WIDTH_M \
       wi_open_space_relocation_enabled:=$GLOBAL_FRONTIER_WI_OPEN_SPACE_RELOCATION_ENABLED \
+      wi_corner_filter_enabled:=$GLOBAL_FRONTIER_WI_CORNER_FILTER_ENABLED \
+      wi_corner_radius_m:=$GLOBAL_FRONTIER_WI_CORNER_RADIUS_M \
+      wi_corner_max_arc_span_m:=$GLOBAL_FRONTIER_WI_CORNER_MAX_ARC_SPAN_M \
+      wi_wall_backed_corner_ray_m:=$GLOBAL_FRONTIER_WI_WALL_BACKED_CORNER_RAY_M \
+      wi_min_wall_clearance_m:=$GLOBAL_FRONTIER_WI_MIN_WALL_CLEARANCE_M \
       pass_policy_enabled:=$GLOBAL_FRONTIER_PASS_POLICY_ENABLED \
       room_pass_min_seconds:=$GLOBAL_FRONTIER_ROOM_PASS_MIN_SECONDS \
       room_pass_max_seconds:=$GLOBAL_FRONTIER_ROOM_PASS_MAX_SECONDS \

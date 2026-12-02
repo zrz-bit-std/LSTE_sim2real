@@ -58,6 +58,7 @@ class GlobalFrontierSelectionContextMixin:
         self.last_portal_costmap_rejected = 0
         self.last_portal_heading_rejected = 0
         self.last_portal_costmap_fallbacks = 0
+        self.last_wi_filter_dropped = {}
         self.last_portal_endpoint = None
         self.last_portal_covered_destination_skips = 0
         self.last_portal_source_side_rejections = 0
@@ -629,6 +630,7 @@ class GlobalFrontierSelectionContextMixin:
                 map_to_physical_xy=map_to_physical_xy,
                 resolution=message.info.resolution,
                 sensor_horizon_m=horizon,
+                occupied=occupied,
             )
             supports = self._scope_observation_supports_to_source_place(
                 supports,
@@ -644,7 +646,52 @@ class GlobalFrontierSelectionContextMixin:
             else:
                 occupied_mask = None
             if getattr(self, "wi_quality_filter_enabled", False):
+                from global_frontier_grid import conservative_clearance_cells
                 from global_frontier_pass_policy import filter_frontier_supports
+                protected_portal_rc = []
+                portal_ledger = getattr(self, "portal_hypothesis_ledger", None)
+                if portal_ledger is not None:
+                    map_frame = getattr(getattr(message, "header", None), "frame_id", "map") or "map"
+                    res_m = max(1e-6, float(message.info.resolution))
+                    ox = float(message.info.origin.position.x)
+                    oy = float(message.info.origin.position.y)
+                    for rec in portal_ledger.snapshot() or ():
+                        if (
+                            not isinstance(rec, dict)
+                            or rec.get("source_place_id") != int(source_place_id)
+                            or rec.get("exploration_suppressed", False)
+                        ):
+                            continue
+                        gxy = rec.get("gate_xy") or rec.get("xy") or rec.get("gate_odom")
+                        if gxy is None:
+                            continue
+                        try:
+                            if rec.get("gate_odom") is not None and gxy is rec.get("gate_odom") and hasattr(self, "transform_xy"):
+                                mxy = self.transform_xy(map_frame, "odom", float(gxy[0]), float(gxy[1]))
+                            elif hasattr(self, "transform_xy") and rec.get("gate_xy") is not None:
+                                mxy = self.transform_xy(map_frame, "odom", float(gxy[0]), float(gxy[1]))
+                            else:
+                                mxy = (float(gxy[0]), float(gxy[1]))
+                        except Exception:
+                            mxy = None
+                        if mxy is None:
+                            continue
+                        pc = int(math.floor((float(mxy[0]) - ox) / res_m))
+                        pr = int(math.floor((float(mxy[1]) - oy) / res_m))
+                        if 0 <= pr < known_free.shape[0] and 0 <= pc < known_free.shape[1]:
+                            protected_portal_rc.append((pr, pc))
+                strict_scope_mask = scope_mask
+                if occupied_mask is not None and hasattr(self, "inflate"):
+                    clr_cells = conservative_clearance_cells(
+                        float(getattr(self, "clearance", 0.45)),
+                        float(message.info.resolution),
+                    )
+                    strict_free_mask = np.asarray(known_free, dtype=bool) & (~self.inflate(occupied_mask, clr_cells))
+                    strict_scope_mask = (
+                        strict_free_mask
+                        if scope_mask is None
+                        else (strict_free_mask & np.asarray(scope_mask, dtype=bool))
+                    )
                 supports, _dropped_supports = filter_frontier_supports(
                     supports,
                     occupied_mask,
@@ -652,7 +699,22 @@ class GlobalFrontierSelectionContextMixin:
                     min_arc_cells=int(getattr(self, "wi_min_arc_cells", 3)),
                     min_support_cells=int(getattr(self, "wi_min_support_cells", 6)),
                     min_gap_width_m=float(getattr(self, "wi_min_gap_width_m", 0.70)),
+                    known_free=known_free,
+                    unknown=unknown,
+                    allowed_viewpoint_mask=strict_scope_mask,
+                    corner_filter_enabled=bool(getattr(self, "wi_corner_filter_enabled", True)),
+                    corner_radius_m=float(getattr(self, "wi_corner_radius_m", 0.85)),
+                    max_corner_arc_span_m=float(getattr(self, "wi_corner_max_arc_span_m", 0.75)),
+                    wall_backed_corner_ray_m=float(getattr(self, "wi_wall_backed_corner_ray_m", 1.4)),
+                    min_viewpoint_clearance_m=float(getattr(self, "wi_min_wall_clearance_m", 0.60)),
+                    protected_portal_rc=tuple(protected_portal_rc),
+                    cell_xy=lambda row, col: self.cell_xy(message, row, col),
+                    map_to_physical_xy=map_to_physical_xy,
                 )
+                drop_counts = {}
+                for _d_idx, _d_reason in _dropped_supports:
+                    drop_counts[_d_reason] = drop_counts.get(_d_reason, 0) + 1
+                self.last_wi_filter_dropped = drop_counts
             if (
                 getattr(self, "pass_policy_enabled", False)
                 and str(getattr(self, "lste_state_name", "") or "").upper() == "PASS"

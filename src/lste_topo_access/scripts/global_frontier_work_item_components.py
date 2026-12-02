@@ -30,6 +30,8 @@ class ObservationSupport:
     anchor_xy: object = None
     normal_xy: object = None
     boundary_xy: object = None
+    unknown_seed_cells: frozenset = frozenset()
+    preferred_viewpoint_xy: object = None
 
 
 def _components(mask, neighbours):
@@ -77,7 +79,25 @@ def _unknown_neighbours(frontier_cells, unknown):
     return seeds
 
 
-def _local_unknown_patch(unknown, seeds, frontier_cells, horizon_cells):
+def _is_pinched_wall_gap(occupied, row, col):
+    """Return True when (row, col) is a 1-cell pinhole or diagonal wall seam."""
+    if occupied is None:
+        return False
+    rows, cols = occupied.shape
+    if row <= 0 or row >= rows - 1 or col <= 0 or col >= cols - 1:
+        return False
+    if occupied[row - 1, col] and occupied[row + 1, col]:
+        return True
+    if occupied[row, col - 1] and occupied[row, col + 1]:
+        return True
+    if occupied[row - 1, col - 1] and occupied[row + 1, col + 1]:
+        return True
+    if occupied[row - 1, col + 1] and occupied[row + 1, col - 1]:
+        return True
+    return False
+
+
+def _local_unknown_patch(unknown, seeds, frontier_cells, horizon_cells, occupied=None):
     """Flood one unknown side, bounded by the sensor's physical horizon.
 
     The radius is a sensor fact: it keeps one vast unseen building exterior
@@ -86,6 +106,7 @@ def _local_unknown_patch(unknown, seeds, frontier_cells, horizon_cells):
     """
     if not seeds:
         return frozenset()
+    occ = None if occupied is None else np.asarray(occupied, dtype=bool)
     rows, cols = unknown.shape
     horizon_squared = int(horizon_cells) * int(horizon_cells)
     minimum_row = min(cell[0] for cell in frontier_cells)
@@ -107,6 +128,8 @@ def _local_unknown_patch(unknown, seeds, frontier_cells, horizon_cells):
         if nearest_squared > horizon_squared:
             continue
         cells.append((row, col))
+        if occ is not None and _is_pinched_wall_gap(occ, row, col):
+            continue
         for delta_row, delta_col in FOUR_NEIGHBOURS:
             next_row, next_col = row + delta_row, col + delta_col
             if (
@@ -115,6 +138,9 @@ def _local_unknown_patch(unknown, seeds, frontier_cells, horizon_cells):
                 and unknown[next_row, next_col]
                 and (next_row, next_col) not in visited
             ):
+                if occ is not None and _is_pinched_wall_gap(occ, next_row, next_col):
+                    visited.add((next_row, next_col))
+                    continue
                 visited.add((next_row, next_col))
                 queue.append((next_row, next_col))
     return frozenset(cells)
@@ -204,7 +230,7 @@ def _unknown_side_direction(frontier_cells, unknown_side_cells, cell_xy, map_to_
 
 def observation_supports(
     frontier, unknown, *, cell_xy, map_to_physical_xy=None,
-    resolution, sensor_horizon_m=None,
+    resolution, sensor_horizon_m=None, occupied=None,
 ):
     """Extract one physical support record for each 8-connected frontier arc.
 
@@ -231,7 +257,7 @@ def observation_supports(
     supports = []
     for arc in _components(frontier, EIGHT_NEIGHBOURS):
         seeds = _unknown_neighbours(arc, unknown)
-        patch = _local_unknown_patch(unknown, seeds, arc, horizon_cells)
+        patch = _local_unknown_patch(unknown, seeds, arc, horizon_cells, occupied=occupied)
         # ``frontier`` normally guarantees this. Keeping the guard makes a
         # malformed fixture or stale mask fall back to legacy endpoint logic
         # instead of inventing a physical observation task without unknown
@@ -258,6 +284,7 @@ def observation_supports(
                     anchor_xy=anchor_xy,
                     normal_xy=normal_xy,
                     boundary_xy=_physical_cell_xy(min(arc), cell_xy, map_to_physical_xy),
+                    unknown_seed_cells=frozenset(seeds),
                 )
             )
     return tuple(supports)

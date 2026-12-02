@@ -172,6 +172,7 @@ class FrontierSelectionRequest:
     # A closure captured from the current ``map -> odom`` TF relation. It is
     # used only for place identity; all selected goals remain map-frame.
     map_to_physical_xy: object = None
+    known_free: object = None
 
 
 @dataclass(frozen=True)

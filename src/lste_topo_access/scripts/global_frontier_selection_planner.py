@@ -149,6 +149,11 @@ class GlobalFrontierSelectionPlannerMixin:
             allowed_region_tiers=allowed_region_tiers,
             allow_portal_transitions=allow_portal_transitions,
             map_to_physical_xy=map_to_physical,
+            known_free=(
+                None
+                if (unknown is None or occupied is None)
+                else (~(np.asarray(unknown, dtype=bool) | np.asarray(occupied, dtype=bool)))
+            ),
         )
         minimum_steps = int(
             math.ceil(self.min_path_distance / message.info.resolution)

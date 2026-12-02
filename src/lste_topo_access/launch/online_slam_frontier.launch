@@ -175,6 +175,11 @@
   <arg name="wi_min_support_cells" default="6"/>
   <arg name="wi_min_gap_width_m" default="0.70"/>
   <arg name="wi_open_space_relocation_enabled" default="true"/>
+  <arg name="wi_corner_filter_enabled" default="true"/>
+  <arg name="wi_corner_radius_m" default="0.85"/>
+  <arg name="wi_corner_max_arc_span_m" default="0.75"/>
+  <arg name="wi_wall_backed_corner_ray_m" default="1.4"/>
+  <arg name="wi_min_wall_clearance_m" default="0.60"/>
   <arg name="pass_policy_enabled" default="true"/>
   <arg name="room_pass_min_seconds" default="6.0"/>
   <arg name="room_pass_max_seconds" default="8.0"/>
@@ -325,6 +330,11 @@
     <param name="wi_min_support_cells" value="$(arg wi_min_support_cells)"/>
     <param name="wi_min_gap_width_m" value="$(arg wi_min_gap_width_m)"/>
     <param name="wi_open_space_relocation_enabled" value="$(arg wi_open_space_relocation_enabled)"/>
+    <param name="wi_corner_filter_enabled" value="$(arg wi_corner_filter_enabled)"/>
+    <param name="wi_corner_radius_m" value="$(arg wi_corner_radius_m)"/>
+    <param name="wi_corner_max_arc_span_m" value="$(arg wi_corner_max_arc_span_m)"/>
+    <param name="wi_wall_backed_corner_ray_m" value="$(arg wi_wall_backed_corner_ray_m)"/>
+    <param name="wi_min_wall_clearance_m" value="$(arg wi_min_wall_clearance_m)"/>
     <param name="pass_policy_enabled" value="$(arg pass_policy_enabled)"/>
     <param name="room_pass_min_seconds" value="$(arg room_pass_min_seconds)"/>
     <param name="room_pass_max_seconds" value="$(arg room_pass_max_seconds)"/>

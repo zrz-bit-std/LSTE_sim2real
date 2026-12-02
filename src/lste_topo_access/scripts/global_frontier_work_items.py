@@ -126,6 +126,7 @@ class PlaceWorkItemLedger:
     def _new_item(
         self, place_id, support_cells, now, xy=None,
         reason="unknown_boundary_discovered", anchor_xy=None, normal_xy=None,
+        preferred_viewpoint_xy=None,
     ):
         xy = self._normalise_xy(xy)
         item = {
@@ -139,6 +140,7 @@ class PlaceWorkItemLedger:
             "y": None if xy is None else xy[1],
             "anchor_xy": self._normalise_xy(anchor_xy),
             "normal_xy": self._normalise_direction(normal_xy),
+            "preferred_viewpoint_xy": self._normalise_xy(preferred_viewpoint_xy),
             "support_cells": support_cells,
             # Semantic state: only observation evidence may resolve this.
             "state": WORK_UNRESOLVED,
@@ -317,6 +319,11 @@ class PlaceWorkItemLedger:
                 )
                 if item.get("normal_xy") is None and support_direction is not None:
                     item["normal_xy"] = support_direction
+                preferred_vp = self._normalise_xy(
+                    getattr(support, "preferred_viewpoint_xy", None)
+                )
+                if preferred_vp is not None:
+                    item["preferred_viewpoint_xy"] = preferred_vp
                 item["updated_at"] = float(now)
                 match = (
                     "resolved_descendant"
@@ -330,6 +337,7 @@ class PlaceWorkItemLedger:
                     now,
                     anchor_xy=getattr(support, "anchor_xy", None),
                     normal_xy=getattr(support, "normal_xy", None),
+                    preferred_viewpoint_xy=getattr(support, "preferred_viewpoint_xy", None),
                 )
                 match = "created"
             boundary = self._normalise_xy(getattr(support, "boundary_xy", None))

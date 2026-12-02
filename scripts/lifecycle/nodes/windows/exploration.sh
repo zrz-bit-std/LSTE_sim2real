@@ -69,6 +69,11 @@ start_exploration_windows() {
       wi_min_support_cells:=${GLOBAL_FRONTIER_WI_MIN_SUPPORT_CELLS:-6} \\
       wi_min_gap_width_m:=${GLOBAL_FRONTIER_WI_MIN_GAP_WIDTH_M:-0.70} \\
       wi_open_space_relocation_enabled:=${GLOBAL_FRONTIER_WI_OPEN_SPACE_RELOCATION_ENABLED:-true} \\
+      wi_corner_filter_enabled:=${GLOBAL_FRONTIER_WI_CORNER_FILTER_ENABLED:-true} \\
+      wi_corner_radius_m:=${GLOBAL_FRONTIER_WI_CORNER_RADIUS_M:-0.85} \\
+      wi_corner_max_arc_span_m:=${GLOBAL_FRONTIER_WI_CORNER_MAX_ARC_SPAN_M:-0.75} \\
+      wi_wall_backed_corner_ray_m:=${GLOBAL_FRONTIER_WI_WALL_BACKED_CORNER_RAY_M:-1.4} \\
+      wi_min_wall_clearance_m:=${GLOBAL_FRONTIER_WI_MIN_WALL_CLEARANCE_M:-0.60} \\
       pass_policy_enabled:=${GLOBAL_FRONTIER_PASS_POLICY_ENABLED:-true} \\
       room_pass_min_seconds:=${GLOBAL_FRONTIER_ROOM_PASS_MIN_SECONDS:-6.0} \\
       room_pass_max_seconds:=${GLOBAL_FRONTIER_ROOM_PASS_MAX_SECONDS:-8.0} \\
