@@ -1281,6 +1281,41 @@ class GlobalFrontierPortalSelectionMixin(GlobalFrontierPortalAdmissionMixin):
             portal_x, portal_y = self.cell_xy(
                 request.message, endpoint_row, endpoint_col,
             )
+            teb_tol = float(getattr(self, "teb_xy_goal_tolerance", 0.0) or 0.0)
+            if (
+                teb_tol > 0.0
+                and getattr(source, "gate_row", None) is not None
+                and getattr(source, "gate_col", None) is not None
+                and request.steps is not None
+            ):
+                gate_xy_tmp = self.cell_xy(
+                    request.message, source.gate_row, source.gate_col,
+                )
+                if gate_xy_tmp is not None:
+                    dx_p = float(portal_x) - float(gate_xy_tmp[0])
+                    dy_p = float(portal_y) - float(gate_xy_tmp[1])
+                    cur_d = math.hypot(dx_p, dy_p)
+                    req_d = float(getattr(self, "portal_crossing_depth", 0.35) or 0.35)
+                    target_d = req_d + teb_tol + 0.15
+                    if 1e-6 < cur_d < target_d:
+                        ux_p, uy_p = dx_p / cur_d, dy_p / cur_d
+                        adv_x = float(gate_xy_tmp[0]) + ux_p * target_d
+                        adv_y = float(gate_xy_tmp[1]) + uy_p * target_d
+                        adv_cell = self.xy_to_grid_cell(request.message, adv_x, adv_y)
+                        if (
+                            adv_cell is not None
+                            and request.steps[adv_cell] >= 0
+                            and (
+                                request.validation is None
+                                or self.candidate_costmap_distance(
+                                    request.validation, adv_x, adv_y,
+                                ) is not None
+                            )
+                        ):
+                            endpoint_row, endpoint_col = adv_cell
+                            portal_x, portal_y = self.cell_xy(
+                                request.message, endpoint_row, endpoint_col,
+                            )
             if request.excluded and any(
                 math.hypot(portal_x - old_x, portal_y - old_y)
                 < self.completed_radius
