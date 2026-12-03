@@ -733,6 +733,12 @@ class GlobalFrontierPortalSelectionMixin(GlobalFrontierPortalAdmissionMixin):
         exactly the decoy case: the room was worth visiting, but it did not
         contain the task target.
         """
+        if (
+            record.get("retired_by_place_id") is None
+            and record.get("retired_by_portal_id") is None
+            and record.get("policy_skip_reason") == "negative_room_turn"
+        ):
+            return True
         try:
             justified_place = int(record.get("retired_by_place_id"))
         except (TypeError, ValueError):
@@ -747,6 +753,18 @@ class GlobalFrontierPortalSelectionMixin(GlobalFrontierPortalAdmissionMixin):
             return False
         if self._place_has_pending_durable_work(justified_place):
             return False
+        dfs = getattr(self, "place_dfs", None)
+        dfs_nodes = getattr(dfs, "nodes", None) if dfs is not None else None
+        dfs_node = (
+            dfs_nodes.get(justified_place)
+            if isinstance(dfs_nodes, dict) else None
+        )
+        if (
+            isinstance(dfs_node, dict)
+            and str(dfs_node.get("state", "")).strip().lower() == "completed"
+            and not bool(getattr(self, "target_region_claim_active", False))
+        ):
+            return True
         semantic = getattr(self, "semantic_place_belief", None)
         evidence_reader = getattr(semantic, "evidence", None)
         evidence = (

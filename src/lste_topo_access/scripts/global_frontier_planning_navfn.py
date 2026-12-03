@@ -20,6 +20,7 @@ class GlobalFrontierPlanningNavfnMixin:
     # bounds CPU/service pressure without holding ``planning_lock``.
     _NAVFN_QUEUE_LIMIT = 8
     _NAVFN_RESULT_LIMIT = 32
+    _NAVFN_PENDING_TIMEOUT_SECONDS = 5.0
 
     def _request_navfn_validation_wake(self, reason="navfn_validation_retry"):
         """Wake event-driven deliberation after a consumed result."""
@@ -38,7 +39,7 @@ class GlobalFrontierPlanningNavfnMixin:
         self._navfn_validation_queue = queue.Queue(
             maxsize=self._NAVFN_QUEUE_LIMIT
         )
-        self._navfn_validation_pending = set()
+        self._navfn_validation_pending = {}
         self._navfn_validation_results = {}
         self._navfn_validation_worker = threading.Thread(
             target=self._navfn_validation_worker_loop,
@@ -121,6 +122,12 @@ class GlobalFrontierPlanningNavfnMixin:
                         "completed_wall": now_for(self),
                     }
                 completed_wall = now_for(self)
+                # Commit the worker result directly under _navfn_validation_lock
+                # so a lifecycle transaction bump cannot drop NAVFN_RESULT as
+                # stale and leak the key in _navfn_validation_pending forever.
+                self._store_navfn_validation_result(
+                    key, payload, result, completed_wall
+                )
                 lifecycle = getattr(self, "lifecycle_manager", None)
                 if lifecycle is not None:
                     accepted = lifecycle.enqueue_type(
@@ -130,17 +137,11 @@ class GlobalFrontierPlanningNavfnMixin:
                             "payload": payload,
                             "result": result,
                             "completed_wall": completed_wall,
+                            "stored": True,
                         },
                         transaction_id=payload.get("transaction_id"),
                     )
                     if not accepted:
-                        # A bounded lifecycle inbox may be full of causal
-                        # events. Preserve the worker fact in the bounded
-                        # result ledger and release the identity so the next
-                        # Compute phase can consume or retry it.
-                        self._store_navfn_validation_result(
-                            key, payload, result, completed_wall
-                        )
                         rospy.logwarn_throttle(
                             5.0,
                             "Global frontier retained Navfn result after "
@@ -148,10 +149,6 @@ class GlobalFrontierPlanningNavfnMixin:
                             payload["goal_xy"][0],
                             payload["goal_xy"][1],
                         )
-                else:
-                    self._store_navfn_validation_result(
-                        key, payload, result, completed_wall
-                    )
                 rospy.loginfo(
                     "Global frontier Navfn async validation completed "
                     "goal=(%.2f,%.2f) state=%s elapsed=%.3fs",
@@ -352,7 +349,10 @@ class GlobalFrontierPlanningNavfnMixin:
         """Commit one worker fact at the lifecycle tick boundary."""
         del payload
         with self._navfn_validation_lock:
-            self._navfn_validation_pending.discard(key)
+            if isinstance(self._navfn_validation_pending, dict):
+                self._navfn_validation_pending.pop(key, None)
+            else:
+                self._navfn_validation_pending.discard(key)
             if len(self._navfn_validation_results) >= self._NAVFN_RESULT_LIMIT:
                 oldest = next(iter(self._navfn_validation_results), None)
                 if oldest is not None:
@@ -615,13 +615,30 @@ class GlobalFrontierPlanningNavfnMixin:
         now = now_for(self)
         with self._navfn_validation_lock:
             cached = self._navfn_validation_results.get(key)
-            pending = key in self._navfn_validation_pending
+            if isinstance(self._navfn_validation_pending, dict):
+                submitted_at = self._navfn_validation_pending.get(key)
+                if (
+                    submitted_at is not None
+                    and (float(now) - float(submitted_at))
+                    >= self._NAVFN_PENDING_TIMEOUT_SECONDS
+                ):
+                    self._navfn_validation_pending.pop(key, None)
+                    submitted_at = None
+                pending = submitted_at is not None
+            else:
+                pending = key in self._navfn_validation_pending
             if cached is None and not pending:
-                self._navfn_validation_pending.add(key)
+                if isinstance(self._navfn_validation_pending, dict):
+                    self._navfn_validation_pending[key] = float(now)
+                else:
+                    self._navfn_validation_pending.add(key)
                 try:
                     self._navfn_validation_queue.put_nowait((key, payload))
                 except queue.Full:
-                    self._navfn_validation_pending.discard(key)
+                    if isinstance(self._navfn_validation_pending, dict):
+                        self._navfn_validation_pending.pop(key, None)
+                    else:
+                        self._navfn_validation_pending.discard(key)
                     self.navfn_last_validation_state = "queue_full"
                     rospy.logwarn_throttle(
                         5.0,

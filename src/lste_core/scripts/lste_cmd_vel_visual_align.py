@@ -43,6 +43,10 @@ class TargetVisualAlignController:
         max_angular_speed=0.45,
         min_angular_speed=0.10,
         max_detection_age_s=0.65,
+        pivot_yield_hold_s=0.35,
+        pivot_yield_duration_s=6.0,
+        pivot_linear_threshold=0.03,
+        pivot_angular_threshold=0.15,
     ):
         self.hfov_rad = float(hfov_rad)
         self.deadband_rad = float(deadband_rad)
@@ -50,10 +54,16 @@ class TargetVisualAlignController:
         self.max_angular_speed = max(0.05, float(max_angular_speed))
         self.min_angular_speed = max(0.0, float(min_angular_speed))
         self.max_detection_age_s = max(0.05, float(max_detection_age_s))
+        self.pivot_yield_hold_s = max(0.0, float(pivot_yield_hold_s))
+        self.pivot_yield_duration_s = max(0.0, float(pivot_yield_duration_s))
+        self.pivot_linear_threshold = max(0.0, float(pivot_linear_threshold))
+        self.pivot_angular_threshold = max(0.0, float(pivot_angular_threshold))
         self.det_cx = None
         self.det_time = None
         self.det_yaw = None
         self.was_aligning = False
+        self._centered_pivot_since = None
+        self._yield_until = None
 
     def record_detection(self, cx, now_s, odom_yaw=None):
         try:
@@ -72,6 +82,8 @@ class TargetVisualAlignController:
         self.det_time = None
         self.det_yaw = None
         self.was_aligning = False
+        self._centered_pivot_since = None
+        self._yield_until = None
 
     def compute_command(
         self,
@@ -93,11 +105,21 @@ class TargetVisualAlignController:
             or now_s is None
         ):
             self.was_aligning = False
+            self._centered_pivot_since = None
+            self._yield_until = None
             return False, float(incoming_linear_x), float(incoming_angular_z), None
         age = float(now_s) - float(self.det_time)
         if age < 0.0 or age > self.max_detection_age_s:
             self.was_aligning = False
+            self._centered_pivot_since = None
+            self._yield_until = None
             return False, float(incoming_linear_x), float(incoming_angular_z), None
+
+        if self._yield_until is not None:
+            if float(now_s) < self._yield_until:
+                self.was_aligning = False
+                return False, float(incoming_linear_x), float(incoming_angular_z), None
+            self._yield_until = None
 
         e_yaw_0 = (0.5 - float(self.det_cx)) * self.hfov_rad
         if current_yaw is not None and self.det_yaw is not None:
@@ -108,14 +130,31 @@ class TargetVisualAlignController:
             e_yaw_rem = e_yaw_0
 
         if abs(e_yaw_rem) > self.deadband_rad:
+            self._centered_pivot_since = None
             raw_w = self.kp * e_yaw_rem
             mag = max(self.min_angular_speed, min(self.max_angular_speed, abs(raw_w)))
             wz = mag if e_yaw_rem > 0.0 else -mag
             self.was_aligning = True
             return True, 0.0, float(wz), "target_visual_align_rotate"
 
+        in_vx = float(incoming_linear_x)
+        in_wz = float(incoming_angular_z)
+        if (
+            in_vx <= self.pivot_linear_threshold
+            and abs(in_wz) >= self.pivot_angular_threshold
+        ):
+            if self._centered_pivot_since is None:
+                self._centered_pivot_since = float(now_s)
+            if (float(now_s) - self._centered_pivot_since) >= self.pivot_yield_hold_s:
+                self._centered_pivot_since = None
+                self._yield_until = float(now_s) + self.pivot_yield_duration_s
+                self.was_aligning = False
+                return False, in_vx, in_wz, None
+        else:
+            self._centered_pivot_since = None
+
         # Within deadband: immediately stop residual rotation to prevent overshoot
         # while allowing positive forward approach toward close_box.
         self.was_aligning = False
-        vx = max(0.0, float(incoming_linear_x))
+        vx = max(0.0, in_vx)
         return True, float(vx), 0.0, "target_visual_align_centered"

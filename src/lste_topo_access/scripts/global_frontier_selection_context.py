@@ -196,6 +196,17 @@ class GlobalFrontierSelectionContextMixin:
             if (getattr(self, "gp_portal_assistance_enabled", False)
                     and record.get("gp_authentication_state") != "completed"):
                 continue
+            if bool(record.get("self_loop", False)):
+                continue
+            try:
+                if (
+                    record.get("source_place_id") is not None
+                    and record.get("destination_place_id") is not None
+                    and int(record.get("source_place_id")) == int(record.get("destination_place_id"))
+                ):
+                    continue
+            except (TypeError, ValueError):
+                pass
             if (int(source_place_id) not in (record.get("source_place_id"), record.get("destination_place_id"))
                     or record.get("state") not in ("certified", "selected", "crossed")):
                 continue

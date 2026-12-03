@@ -282,6 +282,7 @@ class GoalManagerTargetCompletionMixin:
         self,
         target_release_reason="target_track_cleared",
         preserve_obligation=None,
+        request_replan: bool = True,
     ):
         """Reset the active visual route without erasing a confirmed target.
 
@@ -396,7 +397,7 @@ class GoalManagerTargetCompletionMixin:
         self.target_candidate_score_sum = 0.0
         self.target_ray_history = saved["ray_history"] if preserve_obligation else []
         self.target_candidate_room_claim_requested = preserve_obligation
-        self.target_reinspection_pending = preserve_obligation
+        self.target_reinspection_pending = bool(preserve_obligation and request_replan)
         self.target_follow_confirmed = False
         self.target_terminal_close_candidate_seen = False
         self.target_portfolio_revalidation_requested = False
@@ -451,7 +452,7 @@ class GoalManagerTargetCompletionMixin:
                 str(target_release_reason or "target_track_cleared"),
                 target_track_id=claimed_track_id,
             )
-        elif preserve_obligation:
+        elif preserve_obligation and request_replan:
             retain = getattr(self, "retain_target_observation_room", None)
             if retain is not None:
                 retain(

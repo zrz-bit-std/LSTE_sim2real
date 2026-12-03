@@ -262,10 +262,17 @@ class GoalManagerTargetRecoveryMixin:
             ):
                 frontier = None
         previous_target = self.target_last_goal
-        self.clear_target_memory(
-            target_release_reason,
-            preserve_obligation=preserve_obligation,
-        )
+        try:
+            self.clear_target_memory(
+                target_release_reason,
+                preserve_obligation=preserve_obligation,
+                request_replan=(frontier is None),
+            )
+        except TypeError:
+            self.clear_target_memory(
+                target_release_reason,
+                preserve_obligation=preserve_obligation,
+            )
         if frontier is None:
             self.frontier_replan_requested_at = float(now)
             if not preserve_obligation:
@@ -294,6 +301,10 @@ class GoalManagerTargetRecoveryMixin:
                 "GoalManager: visual segment reached; waiting for fresh frontier replan"
             )
             return None
+        self.target_reinspection_pending = False
+        self.target_reinspection_attempts = 0
+        self.target_reinspection_since = None
+        self.target_segment_terminal_ready = False
         self.goal_source = "global_slam_frontier"
         rospy.loginfo(
             "GoalManager: release completed target segment to fresh frontier "

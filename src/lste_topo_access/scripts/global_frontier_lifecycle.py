@@ -878,6 +878,8 @@ class GlobalFrontierLifecycleMixin:
     def _apply_navfn_result(self, message):
         if not isinstance(message, dict):
             return None
+        if message.get("stored"):
+            return None
         GlobalFrontierPlanningNavfnMixin._store_navfn_validation_result(
             self,
             message.get("key"),

@@ -468,16 +468,26 @@ class PlaceWorkItemLedger:
         item.setdefault("route_rejections", []).append(rejection)
         item["last_reason"] = str(reason)
         item["updated_at"] = float(now)
-        if str(reason) == "navfn_place_scope_path_leak" and item.get("kind") == "frontier_observation":
-            norm_epoch = self._normalise_epoch(map_epoch)
-            leak_count = sum(
-                1 for r in item.get("route_rejections", ())
-                if str(r.get("reason", "")) == "navfn_place_scope_path_leak"
-                and (norm_epoch is None or r.get("map_epoch") == norm_epoch)
-            )
-            if leak_count >= 4:
+        _abandonable_reasons = (
+            "navfn_place_scope_path_leak",
+            "navfn_unreachable",
+            "navfn_endpoint_offset",
+        )
+        _abandonable_kinds = ("frontier_observation", "semantic_hotspot")
+        if str(reason) in _abandonable_reasons and item.get("kind") in _abandonable_kinds:
+            matching = [
+                r for r in item.get("route_rejections", ())
+                if str(r.get("reason", "")) in _abandonable_reasons
+            ]
+            distinct_vps = {
+                (round(float(r["viewpoint_xy"][0]) * 4.0), round(float(r["viewpoint_xy"][1]) * 4.0))
+                for r in matching
+                if isinstance(r.get("viewpoint_xy"), (list, tuple))
+                and len(r["viewpoint_xy"]) >= 2
+            }
+            if len(distinct_vps) >= 4 or len(matching) >= 6:
                 self.abandon_unreachable(
-                    item_id, now, "navfn_place_scope_path_leak",
+                    item_id, now, str(reason),
                 )
         return item, rejection
 
