@@ -68,7 +68,18 @@ class WeDetectDetNode(DetectionNodeBase):
         self.small_object_tile_interval = max(
             0.10, float(rospy.get_param("~wedetect_small_object_tile_interval", 2.0))
         )
+        self.small_object_fast_tile_interval = max(
+            0.10,
+            min(
+                self.small_object_tile_interval,
+                float(rospy.get_param("~wedetect_small_object_fast_tile_interval", 0.25)),
+            ),
+        )
+        self.small_object_fast_tile_ttl = max(
+            0.5, float(rospy.get_param("~wedetect_small_object_fast_tile_ttl", 4.0))
+        )
         self._last_tile_search_monotonic = float("-inf")
+        self._tile_fast_until_monotonic = float("-inf")
         self._last_inference_metadata = {}
         variant = rospy.get_param("~wedetect_variant", "base")
         rospy.loginfo("Loading WeDetect-%s model with cached text embeddings...", variant)
@@ -130,11 +141,15 @@ class WeDetectDetNode(DetectionNodeBase):
         # crop pass is a search fallback only and maps every resulting box
         # back to the original camera frame before common post-processing.
         now = time.monotonic()
+        tile_interval = self._effective_tile_interval(now)
+        metadata["small_object_tile_search_interval_seconds"] = round(tile_interval, 4)
+        metadata["small_object_tile_search_fast_mode"] = bool(
+            now < self._tile_fast_until_monotonic
+        )
         if (
             self.small_object_tile_search_enabled
             and primary_target_count == 0
-            and now - self._last_tile_search_monotonic
-            >= self.small_object_tile_interval
+            and now - self._last_tile_search_monotonic >= tile_interval
         ):
             tile_started = time.monotonic()
             if self.small_object_tile_layout == "center_band":
@@ -159,14 +174,31 @@ class WeDetectDetNode(DetectionNodeBase):
                 list(labels) + tiled_labels,
             )
             self._last_tile_search_monotonic = now
+            tiled_target_candidates = sum(
+                1 for label in tiled_labels if label == prompt_a
+            )
+            if tiled_target_candidates > 0:
+                self._tile_fast_until_monotonic = (
+                    time.monotonic() + self.small_object_fast_tile_ttl
+                )
+                rospy.loginfo_throttle(
+                    1.0,
+                    "WeDetect small-object crop detected %s (%d); accelerating crop interval %.2fs -> %.2fs for %.1fs",
+                    prompt_a,
+                    tiled_target_candidates,
+                    self.small_object_tile_interval,
+                    self.small_object_fast_tile_interval,
+                    self.small_object_fast_tile_ttl,
+                )
             metadata.update({
                 "small_object_tile_search_ran": True,
                 "small_object_tile_search_tiles": tile_count,
                 "small_object_tile_search_elapsed_seconds": round(
                     time.monotonic() - tile_started, 4
                 ),
-                "small_object_tile_search_target_candidates": sum(
-                    1 for label in tiled_labels if label == prompt_a
+                "small_object_tile_search_target_candidates": tiled_target_candidates,
+                "small_object_tile_search_fast_mode": bool(
+                    time.monotonic() < self._tile_fast_until_monotonic
                 ),
             })
         metadata["inference_elapsed_seconds"] = round(
@@ -194,6 +226,11 @@ class WeDetectDetNode(DetectionNodeBase):
             torch.tensor(env_scores, dtype=torch.float32),
             env_labels,
         )
+
+    def _effective_tile_interval(self, now_monotonic: float) -> float:
+        if now_monotonic < self._tile_fast_until_monotonic:
+            return self.small_object_fast_tile_interval
+        return self.small_object_tile_interval
 
     def inference_metadata(self):
         return dict(self._last_inference_metadata)

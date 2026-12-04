@@ -18,6 +18,7 @@ except ImportError:
     LsteState = None
 
 from lste_cmd_vel_visual_align import (
+    SusAObserveController,
     TargetVisualAlignController,
     state_speed_ceiling,
 )
@@ -122,8 +123,18 @@ class CmdVelMuxNode:
         )
         self.scan_side_max = 0.0
         self.lste_state = 0
+        self.lste_subtype = ""
         self.odom_yaw = None
         self.visual_align = TargetVisualAlignController()
+        self.sus_a_observe_enabled = str(
+            rospy.get_param("~sus_a_observe_enabled", True)
+        ).strip().lower() in ("1", "true", "yes", "on")
+        self.sus_a_observe_duration_s = max(
+            0.0, float(rospy.get_param("~sus_a_observe_duration_s", 2.0))
+        )
+        self.sus_a_observe = SusAObserveController(
+            observe_duration_s=self.sus_a_observe_duration_s
+        )
         self.scan_forward_min = float("inf")
         self.scan_stamp = None
         self.scan_received_time = None
@@ -315,10 +326,37 @@ class CmdVelMuxNode:
             st = int(getattr(message, "state", 0))
         except (TypeError, ValueError):
             st = 0
+        subtype = str(getattr(message, "subtype", "") or "")
+        should_immediate_stop = False
         with self.lock:
+            prev_sus_a = SusAObserveController.is_sus_a(self.lste_state, self.lste_subtype)
             self.lste_state = st
+            self.lste_subtype = subtype
             if st != 2:
                 self.visual_align.clear()
+            if getattr(self, "sus_a_observe_enabled", False):
+                self.sus_a_observe.update_state(st, subtype)
+                now_sus_a = SusAObserveController.is_sus_a(st, subtype)
+                should_immediate_stop = (
+                    now_sus_a
+                    and not prev_sus_a
+                    and self.mode in ("teb", "sappo")
+                    and not self.task_done
+                    and not self.navigation_hold
+                    and not self.hard_reset_hold
+                )
+        if should_immediate_stop:
+            self.output_pub.publish(Twist())
+            self.publish_status(
+                source="none",
+                input_command=None,
+                output_command=Twist(),
+                active=True,
+                block_reason="none",
+                governor_reason="not_evaluated",
+                governor_limit=None,
+                filter_reason="sus_a_immediate_stop",
+            )
 
     def on_detections(self, message):
         dets = getattr(message, "target_dets", None) or ()
@@ -331,6 +369,7 @@ class CmdVelMuxNode:
         now_s = rospy.get_time()
         with self.lock:
             self.visual_align.record_detection(cx, now_s, self.odom_yaw)
+            self.sus_a_observe.record_detection(cx, now_s, self.odom_yaw)
 
     def on_scan(self, message):
         """Track the minimum range in the forward sector for the governor."""
@@ -489,7 +528,29 @@ class CmdVelMuxNode:
         # SA-PPO, teleop) at the actuator boundary.  ``message`` is copied so
         # the source's own command object is never mutated.
         governed = copy.deepcopy(message)
-        if source == "teb" and getattr(self, "target_visual_align_enabled", False):
+        sus_a_override = False
+        if source in ("teb", "sappo") and getattr(self, "sus_a_observe_enabled", False):
+            with self.lock:
+                sus_ctrl = getattr(self, "sus_a_observe", None)
+                lste_state = getattr(self, "lste_state", 0)
+                lste_subtype = getattr(self, "lste_subtype", "")
+                odom_yaw = getattr(self, "odom_yaw", None)
+                if sus_ctrl is not None:
+                    sus_a_override, vx, wz, sus_reason = sus_ctrl.compute_command(
+                        lste_state,
+                        lste_subtype,
+                        rospy.get_time(),
+                        odom_yaw,
+                        governed.linear.x,
+                        governed.angular.z,
+                    )
+                else:
+                    sus_a_override, vx, wz, sus_reason = False, governed.linear.x, governed.angular.z, None
+            if sus_a_override:
+                governed.linear.x = vx
+                governed.angular.z = wz
+                filter_reason = sus_reason
+        if not sus_a_override and source == "teb" and getattr(self, "target_visual_align_enabled", False):
             with self.lock:
                 align_ctrl = getattr(self, "visual_align", None)
                 lste_state = getattr(self, "lste_state", 0)
@@ -582,6 +643,8 @@ class CmdVelMuxNode:
                 self.teb_contract_last_sequence = 0
                 self.teb_contract_identity = None
                 self.reset_teb_filter()
+                self.visual_align.clear()
+                self.sus_a_observe.clear(clear_last_bbox=True)
                 self.scan_forward_min = float("inf")
                 self.scan_stamp = None
                 self.scan_received_time = None

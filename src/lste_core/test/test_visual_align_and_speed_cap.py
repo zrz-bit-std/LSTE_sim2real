@@ -5,6 +5,7 @@ import math
 import unittest
 
 from lste_cmd_vel_visual_align import (
+    SusAObserveController,
     TargetVisualAlignController,
     state_speed_ceiling,
 )
@@ -101,6 +102,64 @@ class SpeedCeilingAndVisualAlignTest(unittest.TestCase):
         self.assertEqual(vx5, 0.0)
         self.assertGreater(wz5, 0.0)
         self.assertEqual(r5, "target_visual_align_rotate")
+
+
+class SusAObserveControllerTest(unittest.TestCase):
+    def test_sus_a_rotates_to_last_bbox_then_holds_two_seconds_and_releases(self):
+        ctrl = SusAObserveController(
+            hfov_rad=math.radians(62.0),
+            deadband_rad=math.radians(5.0),
+            kp=1.35,
+            max_angular_speed=0.45,
+            min_angular_speed=0.10,
+            observe_duration_s=2.0,
+            max_bbox_age_s=15.0,
+        )
+        ctrl.record_detection(cx=0.15, now_s=10.0, odom_yaw=0.0)
+
+        ovr0, vx0, wz0, r0 = ctrl.compute_command(0, "", 10.5, -0.20, 0.50, -0.35)
+        self.assertFalse(ovr0)
+        self.assertIsNone(r0)
+
+        ovr1, vx1, wz1, r1 = ctrl.compute_command(1, "Sus-A", 11.0, -0.20, 0.45, -0.30)
+        self.assertTrue(ovr1)
+        self.assertEqual(vx1, 0.0)
+        self.assertGreater(wz1, 0.0)
+        self.assertEqual(r1, "sus_a_align_to_last_bbox")
+
+        ovr2, vx2, wz2, r2 = ctrl.compute_command(1, "Sus-A", 12.0, 0.35, 0.40, 0.25)
+        self.assertTrue(ovr2)
+        self.assertEqual(vx2, 0.0)
+        self.assertEqual(wz2, 0.0)
+        self.assertEqual(r2, "sus_a_observe_hold")
+
+        ovr3, vx3, wz3, r3 = ctrl.compute_command(1, "Sus-A", 13.5, 0.35, 0.40, 0.25)
+        self.assertTrue(ovr3)
+        self.assertEqual(vx3, 0.0)
+        self.assertEqual(wz3, 0.0)
+        self.assertEqual(r3, "sus_a_observe_hold")
+
+        ovr4, vx4, wz4, r4 = ctrl.compute_command(1, "Sus-A", 14.05, 0.35, 0.40, 0.25)
+        self.assertFalse(ovr4)
+        self.assertAlmostEqual(vx4, 0.40)
+        self.assertAlmostEqual(wz4, 0.25)
+        self.assertIsNone(r4)
+
+    def test_sus_a_yields_immediately_on_locked_and_rearms_after_exit(self):
+        ctrl = SusAObserveController(observe_duration_s=2.0)
+        ctrl.record_detection(cx=0.50, now_s=10.0, odom_yaw=0.0)
+
+        ovr1, vx1, wz1, r1 = ctrl.compute_command(1, "Sus-A", 10.1, 0.0, 0.3, 0.1)
+        self.assertTrue(ovr1)
+        self.assertEqual((vx1, wz1, r1), (0.0, 0.0, "sus_a_observe_hold"))
+
+        ovr2, vx2, wz2, r2 = ctrl.compute_command(2, "", 10.3, 0.0, 0.3, 0.1)
+        self.assertFalse(ovr2)
+        self.assertIsNone(r2)
+
+        ovr3, vx3, wz3, r3 = ctrl.compute_command(1, "Sus-A", 11.0, 0.0, 0.3, 0.1)
+        self.assertTrue(ovr3)
+        self.assertEqual((vx3, wz3, r3), (0.0, 0.0, "sus_a_observe_hold"))
 
 
 if __name__ == "__main__":

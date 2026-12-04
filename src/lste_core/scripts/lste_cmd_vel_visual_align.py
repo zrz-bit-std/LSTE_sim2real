@@ -158,3 +158,116 @@ class TargetVisualAlignController:
         self.was_aligning = False
         vx = max(0.0, in_vx)
         return True, float(vx), 0.0, "target_visual_align_centered"
+class SusAObserveController:
+    """On Sus-A, halt motion, rotate back to last target bbox yaw, and hold 2s."""
+
+    def __init__(
+        self,
+        hfov_rad=math.radians(62.0),
+        deadband_rad=math.radians(5.0),
+        kp=1.35,
+        max_angular_speed=0.45,
+        min_angular_speed=0.10,
+        observe_duration_s=2.0,
+        max_bbox_age_s=15.0,
+    ):
+        self.hfov_rad = float(hfov_rad)
+        self.deadband_rad = float(deadband_rad)
+        self.kp = float(kp)
+        self.max_angular_speed = max(0.05, float(max_angular_speed))
+        self.min_angular_speed = max(0.0, float(min_angular_speed))
+        self.observe_duration_s = max(0.0, float(observe_duration_s))
+        self.max_bbox_age_s = max(0.0, float(max_bbox_age_s))
+        self.last_det_cx = None
+        self.last_det_time = None
+        self.last_det_yaw = None
+        self.active_episode = False
+        self.episode_completed = False
+        self.hold_started_at = None
+
+    @staticmethod
+    def is_sus_a(lste_state, subtype):
+        try:
+            st = int(lste_state)
+        except (TypeError, ValueError):
+            st = 0
+        return st == 1 and str(subtype or "").strip().lower() == "sus-a"
+
+    def record_detection(self, cx, now_s, odom_yaw=None):
+        try:
+            cx_val = float(cx)
+            t_val = float(now_s)
+        except (TypeError, ValueError):
+            return
+        if not (math.isfinite(cx_val) and math.isfinite(t_val)):
+            return
+        self.last_det_cx = max(0.0, min(1.0, cx_val))
+        self.last_det_time = t_val
+        self.last_det_yaw = None if odom_yaw is None else float(odom_yaw)
+
+    def clear(self, clear_last_bbox=False):
+        self.active_episode = False
+        self.episode_completed = False
+        self.hold_started_at = None
+        if clear_last_bbox:
+            self.last_det_cx = None
+            self.last_det_time = None
+            self.last_det_yaw = None
+
+    def update_state(self, lste_state, subtype):
+        if self.is_sus_a(lste_state, subtype):
+            if not self.active_episode and not self.episode_completed:
+                self.active_episode = True
+                self.hold_started_at = None
+        else:
+            self.active_episode = False
+            self.episode_completed = False
+            self.hold_started_at = None
+
+    def _has_valid_bbox(self, now_s):
+        if self.last_det_cx is None or self.last_det_time is None:
+            return False
+        age = float(now_s) - float(self.last_det_time)
+        return 0.0 <= age <= self.max_bbox_age_s
+
+    def compute_command(
+        self,
+        lste_state,
+        subtype,
+        now_s,
+        current_yaw,
+        incoming_linear_x,
+        incoming_angular_z,
+    ):
+        """Return (override, linear_x, angular_z, reason)."""
+        self.update_state(lste_state, subtype)
+        if not self.active_episode or self.episode_completed:
+            return False, float(incoming_linear_x), float(incoming_angular_z), None
+        if now_s is None:
+            return True, 0.0, 0.0, "sus_a_observe_hold"
+
+        now_val = float(now_s)
+        if self.hold_started_at is not None:
+            if (now_val - self.hold_started_at) < self.observe_duration_s:
+                return True, 0.0, 0.0, "sus_a_observe_hold"
+            self.active_episode = False
+            self.episode_completed = True
+            self.hold_started_at = None
+            return False, float(incoming_linear_x), float(incoming_angular_z), None
+
+        if self._has_valid_bbox(now_val):
+            e_yaw_0 = (0.5 - float(self.last_det_cx)) * self.hfov_rad
+            if current_yaw is not None and self.last_det_yaw is not None:
+                e_yaw_rem = wrap_angle(
+                    e_yaw_0 - wrap_angle(float(current_yaw) - float(self.last_det_yaw))
+                )
+            else:
+                e_yaw_rem = e_yaw_0
+            if abs(e_yaw_rem) > self.deadband_rad:
+                raw_w = self.kp * e_yaw_rem
+                mag = max(self.min_angular_speed, min(self.max_angular_speed, abs(raw_w)))
+                wz = mag if e_yaw_rem > 0.0 else -mag
+                return True, 0.0, float(wz), "sus_a_align_to_last_bbox"
+
+        self.hold_started_at = now_val
+        return True, 0.0, 0.0, "sus_a_observe_hold"
