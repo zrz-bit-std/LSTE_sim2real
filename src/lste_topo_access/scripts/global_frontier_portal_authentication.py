@@ -1205,17 +1205,53 @@ class GlobalFrontierPortalAuthenticationMixin:
                             )
                             source_place_id = portal.get("source_place_id")
                             item_ledger = getattr(self, "place_work_items", None)
+                            raw_semantic_score = room.get("semantic_score")
+                            try:
+                                is_positive_semantic_portal = (
+                                    raw_semantic_score is not None
+                                    and float(raw_semantic_score) > 0.0
+                                )
+                            except (TypeError, ValueError):
+                                is_positive_semantic_portal = False
+                            has_unresolved_local_work = False
+                            if item_ledger is not None and source_place_id is not None:
+                                snap = getattr(item_ledger, "snapshot", None)
+                                if callable(snap):
+                                    for wi in snap():
+                                        try:
+                                            wi_place = int(wi.get("place_id"))
+                                        except (TypeError, ValueError):
+                                            continue
+                                        if (
+                                            wi_place == int(source_place_id)
+                                            and str(wi.get("state", "")).strip().lower() == "unresolved"
+                                            and str(wi.get("kind", "")).strip().lower() not in ("portal_entry", "portal_exit")
+                                        ):
+                                            has_unresolved_local_work = True
+                                            break
                             pruned = []
                             if item_ledger is not None:
-                                prune = getattr(
-                                    item_ledger,
-                                    "prune_frontier_observations",
-                                    None,
-                                )
-                                if callable(prune):
-                                    pruned = prune(
-                                        source_place_id, now,
-                                        reason="semantic_portal_entry_selected",
+                                if is_positive_semantic_portal or not has_unresolved_local_work:
+                                    prune = getattr(
+                                        item_ledger,
+                                        "prune_frontier_observations",
+                                        None,
+                                    )
+                                    if callable(prune):
+                                        pruned = prune(
+                                            source_place_id, now,
+                                            reason="semantic_portal_entry_selected",
+                                        )
+                                else:
+                                    self.publish_status(
+                                        "portal_source_work_items_preserved",
+                                        node_id=int(task.node_id),
+                                        place_id=int(source_place_id),
+                                        portal_id=int(portal_id),
+                                        semantic_score=(
+                                            None if raw_semantic_score is None
+                                            else float(raw_semantic_score)
+                                        ),
                                     )
                                 defer_entries = getattr(
                                     item_ledger,

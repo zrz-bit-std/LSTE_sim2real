@@ -588,5 +588,89 @@ class WorkItemRehydrationTest(unittest.TestCase):
         )
 
 
+    def test_fallback_prefilters_scope_mask_and_caps_evaluations(self):
+        fixture = WorkItemRehydrationFixture()
+        item = fixture.place_work_items._new_item(
+            1, frozenset({(6, 6)}), 1.0,
+            anchor_xy=(6.0, 6.0), normal_xy=(1.0, 0.0),
+        )
+        req = request()
+        req.message.info.origin = SimpleNamespace(
+            position=SimpleNamespace(x=0.0, y=0.0)
+        )
+        req.steps = np.ones((14, 14), dtype=np.int32)
+        req.unknown = np.zeros((14, 14), dtype=bool)
+        scope_mask = np.zeros((14, 14), dtype=bool)
+        scope_mask[2:12, 2:12] = True
+        fixture.current_place_scope_id = 1
+        fixture.current_place_scope_mask = scope_mask
+        fixture.nearest_reachable_cell = lambda _m, _s, _x, _y: (6, 5)
+        fixture.frontier_information = lambda *_a: 1.0
+        fixture.local_work_item_fallback_cell_limit = 5
+        fixture.local_work_item_opposite_fallback_limit = 4
+
+        admit_calls = []
+        def reject_all(_req, cand, _ctx, _info):
+            admit_calls.append((cand.row, cand.col))
+            return None
+        fixture._candidate_region_pool = reject_all
+
+        candidates = fixture.pending_local_work_item_candidates(
+            req, SimpleNamespace(source_place_id=1),
+            np.zeros((14, 14), dtype=bool), 1,
+        )
+        self.assertEqual(candidates, [])
+        self.assertLessEqual(len(admit_calls), 16)
+        for r, c in admit_calls:
+            self.assertTrue(scope_mask[r, c])
+
+    def test_rehydration_cache_reuses_same_map_epoch_and_invalidates_on_change(self):
+        fixture = WorkItemRehydrationFixture()
+        item = fixture.place_work_items._new_item(
+            1, frozenset({(6, 6)}), 1.0,
+            anchor_xy=(6.0, 6.0), normal_xy=(1.0, 0.0),
+        )
+        req = request()
+        req.message.info.origin = SimpleNamespace(
+            position=SimpleNamespace(x=0.0, y=0.0)
+        )
+        req.steps = np.ones((12, 12), dtype=np.int32)
+        req.unknown = np.zeros((12, 12), dtype=bool)
+        req.components = SimpleNamespace(epoch=7)
+        fixture.nearest_reachable_cell = lambda _m, _s, _x, _y: (6, 5)
+        fixture.frontier_information = lambda *_a: 1.0
+
+        admit_count = [0]
+        def count_admit(_req, _cand, _ctx, _info):
+            admit_count[0] += 1
+            return ("new", None)
+        fixture._candidate_region_pool = count_admit
+
+        c1 = fixture.pending_local_work_item_candidates(
+            req, SimpleNamespace(source_place_id=1),
+            np.zeros((12, 12), dtype=bool), 1,
+        )
+        self.assertEqual(len(c1), 1)
+        first_calls = admit_count[0]
+        self.assertGreater(first_calls, 0)
+
+        # Second call with identical map_epoch and unchanged ledger hits cache
+        c2 = fixture.pending_local_work_item_candidates(
+            req, SimpleNamespace(source_place_id=1),
+            np.zeros((12, 12), dtype=bool), 1,
+        )
+        self.assertEqual(len(c2), 1)
+        self.assertEqual(admit_count[0], first_calls)
+
+        # Mutating map_epoch invalidates cache
+        req.components = SimpleNamespace(epoch=8)
+        c3 = fixture.pending_local_work_item_candidates(
+            req, SimpleNamespace(source_place_id=1),
+            np.zeros((12, 12), dtype=bool), 1,
+        )
+        self.assertEqual(len(c3), 1)
+        self.assertGreater(admit_count[0], first_calls)
+
+
 if __name__ == "__main__":
     unittest.main()

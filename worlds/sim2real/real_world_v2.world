@@ -1683,72 +1683,62 @@
     <include>
       <uri>model://table_conference_2</uri>
       <name>e3_table_1</name>
-      <pose>43.8000 19.1500 0.0000 0 -0 0.000000</pose>
+      <pose>43.8000 18.2000 0.0000 0 -0 0.000000</pose>
       <static>1</static>
     </include><include>
       <uri>model://table_conference_2</uri>
       <name>e3_table_2</name>
-      <pose>46.5000 19.1500 0.0000 0 -0 0.000000</pose>
+      <pose>47.2000 19.6000 0.0000 0 -0 1.570796</pose>
       <static>1</static>
     </include><include>
-      <uri>model://lamp_table_metal</uri>
+      <uri>model://lamp_table_large</uri>
       <name>e3_ctx_lamp</name>
-      <pose>44.5000 19.2500 0.7100 0 -0 0.000000</pose>
+      <pose>46.8500 20.0000 0.7100 0 -0 1.570796</pose>
       <static>1</static>
     </include><include>
       <uri>model://cup_yellow</uri>
       <name>cup_yellow</name>
-      <pose>45.1500 19.2500 0.7100 0 -0 0.000000</pose>
+      <pose>46.8500 19.6000 0.7100 0 -0 1.570796</pose>
       <static>1</static>
     </include><include>
-      <uri>model://plant_2</uri>
+      <uri>model://plant_3</uri>
       <name>e3_ctx_plant</name>
-      <pose>45.8000 19.2500 0.7100 0 -0 0.000000</pose>
+      <pose>46.8500 19.2000 0.7100 0 -0 1.570796</pose>
       <static>1</static>
     </include><include>
       <uri>model://monitor_1</uri>
       <name>e3_mon_1</name>
-      <pose>43.2000 19.2500 0.7100 0 -0 0.000000</pose>
+      <pose>43.2000 18.3000 0.7100 0 -0 0.000000</pose>
       <static>1</static>
     </include><include>
       <uri>model://monitor_2</uri>
       <name>e3_mon_2</name>
-      <pose>47.0000 19.2500 0.7100 0 -0 0.000000</pose>
+      <pose>47.2500 20.2000 0.7100 0 -0 1.570796</pose>
       <static>1</static>
     </include><include>
       <uri>model://office_chair</uri>
       <name>e3_chair_1</name>
-      <pose>43.8000 18.2500 0.0000 0 -0 1.570796</pose>
+      <pose>43.8000 17.3000 0.0000 0 -0 1.570796</pose>
       <static>1</static>
     </include><include>
       <uri>model://fuel_office_chair_black</uri>
       <name>e3_chair_2</name>
-      <pose>46.5000 20.0500 0.0000 0 -0 -1.570796</pose>
+      <pose>48.1000 19.6000 0.0000 0 -0 3.141593</pose>
       <static>1</static>
     </include><include>
-      <uri>model://bookshelf_large</uri>
-      <name>e3_bookshelf</name>
-      <pose>49.5500 19.1500 0.0000 0 -0 -1.570796</pose>
+      <uri>model://desk_brown</uri>
+      <name>e3_desk_sw</name>
+      <pose>41.8000 16.9500 0.0000 0 -0 1.570796</pose>
       <static>1</static>
     </include><include>
-      <uri>model://fuel_white_cabinet</uri>
-      <name>e3_cab_white</name>
-      <pose>41.2000 16.9500 0.0000 0 -0 1.570796</pose>
-      <static>1</static>
-    </include><include>
-      <uri>model://fuel_metal_cabinet</uri>
-      <name>e3_cab_metal</name>
-      <pose>42.4000 16.7500 0.0000 0 -0 1.570796</pose>
+      <uri>model://monitor_3</uri>
+      <name>e3_mon_sw</name>
+      <pose>41.8000 16.9500 0.7200 0 -0 1.570796</pose>
       <static>1</static>
     </include><include>
       <uri>model://fuel_mini_sofa</uri>
       <name>e3_sofa</name>
       <pose>48.6000 17.0000 0.0000 0 -0 -1.570796</pose>
-      <static>1</static>
-    </include><include>
-      <uri>model://fuel_refrigerator</uri>
-      <name>e3_fridge</name>
-      <pose>49.3000 21.3000 0.0000 0 -0 3.141593</pose>
       <static>1</static>
     </include><include>
       <uri>model://desk_brown</uri>

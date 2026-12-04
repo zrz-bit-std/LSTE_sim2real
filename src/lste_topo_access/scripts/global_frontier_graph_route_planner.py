@@ -1263,6 +1263,7 @@ class GraphRoutePlanner:
         # The best unresolved entry owns the next action even when its portal
         # has not reappeared in this map projection; waiting is safer than
         # letting a lower-ranked doorway or generic probe bypass semantics.
+        has_local_work = bool(work.get(current))
         if branch_first:
             entry_by_portal = {
                 _positive_id(item.get("portal_id")): item
@@ -1279,6 +1280,15 @@ class GraphRoutePlanner:
                 ),
             )
             for entry_item in ranked_entries:
+                entry_score = entry_item.get("semantic_score")
+                try:
+                    is_negative_entry = (
+                        entry_score is not None and float(entry_score) < 0.0
+                    )
+                except (TypeError, ValueError):
+                    is_negative_entry = False
+                if has_local_work and is_negative_entry:
+                    continue
                 portal_id = _positive_id(entry_item.get("portal_id"))
                 portal = _portal_for_ranked_entry(entry_item)
                 if portal is None:
@@ -1361,10 +1371,24 @@ class GraphRoutePlanner:
         # semantic Portal observation.  Continuation belongs to the ranked
         # Portal-entry WorkItem of the highest-semantic child Place; only when
         # no such entry exists may the old source obligation be resumed.
+        def _entry_blocks_local_resume(item):
+            if _positive_id(item.get("place_id")) != current:
+                return False
+            if str(item.get("state", "")).strip().lower() != "unresolved":
+                return False
+            if _positive_id(item.get("portal_id")) is None:
+                return False
+            if has_local_work:
+                score = item.get("semantic_score")
+                try:
+                    if score is not None and float(score) < 0.0:
+                        return False
+                except (TypeError, ValueError):
+                    pass
+            return True
+
         semantic_entry_pending = any(
-            _positive_id(item.get("place_id")) == current
-            and str(item.get("state", "")).strip().lower() == "unresolved"
-            and _positive_id(item.get("portal_id")) is not None
+            _entry_blocks_local_resume(item)
             for item in portal_entry_items
         )
         if resume_work_item is not None and not semantic_entry_pending:

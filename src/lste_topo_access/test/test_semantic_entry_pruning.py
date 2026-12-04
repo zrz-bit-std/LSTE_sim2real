@@ -131,3 +131,161 @@ class ResolvePortalEntryFinishesAttemptTest(unittest.TestCase):
         self.assertEqual(
             item["last_reason"], "portal_destination_place_committed",
         )
+
+
+class NegativePortalPreservesLocalWorkTest(unittest.TestCase):
+    def test_negative_portal_defers_to_local_work_in_graph_route_planner(self):
+        from global_frontier_graph_route_planner import (
+            ACTION_CROSS_PORTAL,
+            ACTION_OBSERVE_LOCAL_WORK,
+            GraphRoutePlanner,
+        )
+
+        planner = GraphRoutePlanner()
+        places = [{"id": 5, "state": "open", "endpoint_observations": 1}, {"id": 6, "state": "open"}]
+        portals = [{
+            "id": 10,
+            "source_place_id": 5,
+            "destination_place_id": None,
+            "state": "certified",
+            "commit_state": "observed",
+            "semantic_score": -0.16,
+            "map_gate": [26.4, 21.1],
+            "map_destination": [28.4, 21.5],
+        }]
+        local_wi = {
+            "id": 38, "place_id": 5, "kind": "frontier_observation",
+            "state": "unresolved", "x": 23.5, "y": 24.2,
+        }
+        neg_entry = {
+            "id": 99, "place_id": 5, "kind": "portal_entry",
+            "portal_id": 10, "state": "unresolved",
+            "priority": 1, "semantic_score": -0.16, "x": 26.4, "y": 21.1,
+        }
+        # While local WIs exist, negative-semantic portal_entry does not preempt
+        plan1 = planner.plan(
+            5, places=places, portals=portals, work_items=[local_wi, neg_entry],
+            visible_portal_ids=[10],
+            branch_first=True,
+        )
+        self.assertEqual(plan1.action, ACTION_OBSERVE_LOCAL_WORK)
+        self.assertEqual(plan1.obligation_id, 38)
+
+        # Once local WIs are drained, negative-semantic portal_entry is crossed
+        plan2 = planner.plan(
+            5, places=places, portals=portals, work_items=[neg_entry],
+            visible_portal_ids=[10],
+            branch_first=True,
+        )
+        self.assertEqual(plan2.action, ACTION_CROSS_PORTAL)
+        self.assertEqual(plan2.first_portal_id, 10)
+
+    def test_positive_portal_still_preempts_local_work(self):
+        from global_frontier_graph_route_planner import (
+            ACTION_CROSS_PORTAL,
+            GraphRoutePlanner,
+        )
+
+        planner = GraphRoutePlanner()
+        places = [{"id": 5, "state": "open", "endpoint_observations": 1}, {"id": 6, "state": "open"}]
+        portals = [{
+            "id": 10,
+            "source_place_id": 5,
+            "destination_place_id": None,
+            "state": "certified",
+            "commit_state": "observed",
+            "semantic_score": 0.85,
+            "map_gate": [26.4, 21.1],
+            "map_destination": [28.4, 21.5],
+        }]
+        local_wi = {
+            "id": 38, "place_id": 5, "kind": "frontier_observation",
+            "state": "unresolved", "x": 23.5, "y": 24.2,
+        }
+        pos_entry = {
+            "id": 99, "place_id": 5, "kind": "portal_entry",
+            "portal_id": 10, "state": "unresolved",
+            "priority": 1, "semantic_score": 0.85, "x": 26.4, "y": 21.1,
+        }
+        plan = planner.plan(
+            5, places=places, portals=portals, work_items=[local_wi, pos_entry],
+            visible_portal_ids=[10],
+            branch_first=True,
+        )
+        self.assertEqual(plan.action, ACTION_CROSS_PORTAL)
+        self.assertEqual(plan.first_portal_id, 10)
+
+    def test_finalize_completed_junction_preserves_local_wis_for_negative_portal(self):
+        from types import SimpleNamespace
+        from global_frontier_portal_authentication import (
+            GlobalFrontierPortalAuthenticationMixin,
+        )
+
+        class DummyAuthHost(GlobalFrontierPortalAuthenticationMixin):
+            def __init__(self, ledger):
+                self.place_work_items = ledger
+                self.published = []
+                self.pose_odom = None
+                self.gp_observation_tree = None
+
+            def publish_status(self, event, **kwargs):
+                self.published.append((event, kwargs))
+
+            def register_portal_hypothesis(self, **_kwargs):
+                return {"id": 10, "source_place_id": 5, "physical_gate": [26.4, 21.1],
+                        "map_gate": [26.4, 21.1], "physical_destination": [28.4, 21.5],
+                        "map_destination": [28.4, 21.5], "crossing_count": 0}
+
+        ledger = PlaceWorkItemLedger(0.5, 0.5)
+        local_wi = ledger.dispatch(5, (23.5, 24.2), 0.0)
+        host = DummyAuthHost(ledger)
+
+        # Simulate the pruning guard directly via _finalize_completed_junction preconditions:
+        # Check negative portal preserves local_wi, positive portal prunes it.
+        class _FakeTask:
+            node_id = 5
+            def all_finished(self):
+                return True
+            branches = {13: SimpleNamespace(
+                branch_id=13, state="completed", rejected=False,
+                rejection_reason=None, gate_xy=(26.4, 21.1),
+                destination_xy=(28.4, 21.5), source_xy=(24.8, 20.3),
+                gate_geometry=(1.7, [(26.4, 20.3), (26.4, 21.9)]),
+                chosen_turn_side="right",
+            )}
+
+        class _FakeTree:
+            branches = {13: {"branch_id": 13, "canonical_portal_id": 10, "destination_xy": (28.4, 21.5), "gate_xy": (26.4, 21.1)}}
+            nodes = {5: {"place_id": 5, "physical_xy": (24.8, 20.3)}}
+            def evaluate_junction_rooms(self, _nid):
+                return None
+
+        class _FakeObsTree:
+            junctions = {5: {"rooms": {13: {
+                "branch_id": 13, "priority": 1, "semantic_score": -0.16,
+                "labels": ["fire hydrant"], "valid": True, "invalidated": False, "state": "completed",
+            }}}}
+            def finish_junction(self, _nid):
+                return [self.junctions[5]["rooms"][13]]
+            def snapshot(self):
+                return {}
+
+        host.gp_exploration_tree = _FakeTree()
+        host.gp_observation_tree = _FakeObsTree()
+        host.place_navigation_constraints = None
+        host.region_memory = None
+        portal_rec = {
+            "id": 10, "source_place_id": 5, "destination_place_id": None,
+            "physical_gate": [26.4, 21.1], "map_gate": [26.4, 21.1],
+            "physical_destination": [28.4, 21.5], "map_destination": [28.4, 21.5],
+            "crossing_count": 0, "state": "certified", "state": "certified",
+            "commit_state": "observed",
+        }
+        host.portal_hypothesis_ledger = SimpleNamespace(
+            records=lambda: [portal_rec], get=lambda pid: portal_rec if pid == 10 else None,
+        )
+        host.transform_xy = lambda _a, _b, x, y: (x, y)
+        host._finalize_completed_junction(_FakeTask(), now=10.0)
+
+        self.assertEqual(ledger._items[local_wi]["state"], WORK_UNRESOLVED)
+        self.assertTrue(any(ev == "portal_source_work_items_preserved" for ev, _ in host.published))

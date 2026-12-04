@@ -315,6 +315,48 @@ class GlobalFrontierCandidateWorkItemMixin:
             float(getattr(self, "frontier_approach_distance", resolution)),
             float(getattr(self, "completed_radius", resolution)) * 0.5,
         )
+        cache_key = None
+        if map_epoch is not None and not getattr(self, "planning_should_preempt", lambda: False)():
+            hs_unreach_map = getattr(self, "_semantic_hotspot_unreachable_counts", None) or {}
+            unresolved_sig = []
+            for item in records:
+                try:
+                    iid = int(item.get("id"))
+                    iplace = int(item.get("place_id"))
+                except (TypeError, ValueError):
+                    continue
+                if iplace != int(place_id):
+                    continue
+                if work_item_filter == "selected" and iid != selected_work_item_id:
+                    continue
+                if str(item.get("state", "")).strip().lower() != "unresolved":
+                    continue
+                unresolved_sig.append((
+                    iid,
+                    str(item.get("kind", "")).strip().lower(),
+                    item.get("active_attempt_id"),
+                    len(item.get("failed_viewpoints") or ()),
+                    item.get("anchor_version", item.get("updated_at")),
+                    int(hs_unreach_map.get(iid, 0)),
+                ))
+            cache_key = (
+                int(place_id),
+                map_epoch,
+                work_item_filter,
+                selected_work_item_id,
+                bool(room_work_item_only),
+                getattr(self, "current_place_scope_id", None),
+                id(mask),
+                id(steps),
+                id(strict_steps),
+                id(getattr(request, "validation", None)),
+                bool(getattr(self, "place_memory_enabled", True)),
+                tuple(unresolved_sig),
+            )
+            if cache_key == getattr(self, "_local_work_item_rehydration_cache_key", None):
+                cached = getattr(self, "_local_work_item_rehydration_cache_value", None)
+                if cached is not None:
+                    return list(cached[0])
         report = {
             "place_id": int(place_id),
             "map_epoch": getattr(
@@ -759,7 +801,17 @@ class GlobalFrontierCandidateWorkItemMixin:
                         if np.any(strict_local >= 0):
                             fallback_steps = strict_steps
                     local_steps = fallback_steps[row_start:row_end, col_start:col_end]
-                    reachable = np.argwhere(local_steps >= 0)
+                    reachable_mask = local_steps >= 0
+                    scope_mask = getattr(self, "current_place_scope_mask", None)
+                    if (
+                        bool(getattr(self, "place_memory_enabled", True))
+                        and scope_mask is not None
+                        and getattr(self, "current_place_scope_id", None) == getattr(context, "source_place_id", None)
+                        and row_end <= scope_mask.shape[0]
+                        and col_end <= scope_mask.shape[1]
+                    ):
+                        reachable_mask = reachable_mask & scope_mask[row_start:row_end, col_start:col_end]
+                    reachable = np.argwhere(reachable_mask)
                     fallback_cells = []
                     for local_row, local_col in reachable:
                         row = row_start + int(local_row)
@@ -790,7 +842,8 @@ class GlobalFrontierCandidateWorkItemMixin:
                     fallback_cells.sort(key=lambda value: (
                         value[0], value[1], value[2]
                     ))
-                    for _score, row, col, x, y in fallback_cells[:256]:
+                    fallback_limit = max(1, int(getattr(self, "local_work_item_fallback_cell_limit", 32)))
+                    for _score, row, col, x, y in fallback_cells[:fallback_limit]:
                         costmap_distance = self.candidate_costmap_distance(
                             request.validation, x, y,
                         )
@@ -870,6 +923,8 @@ class GlobalFrontierCandidateWorkItemMixin:
                 # side of a durable frontier. If no source-side view remains,
                 # reobserve from that side only when the current Place-masked
                 # Navfn field says the cell is reachable.
+                opposite_limit = max(1, int(getattr(self, "local_work_item_opposite_fallback_limit", 32)))
+                opposite_checks = 0
                 for local_row, local_col in reachable:
                     row = row_start + int(local_row)
                     col = col_start + int(local_col)
@@ -884,6 +939,9 @@ class GlobalFrontierCandidateWorkItemMixin:
                         or side >= -max(0.10, resolution)
                     ):
                         continue
+                    if opposite_checks >= opposite_limit:
+                        break
+                    opposite_checks += 1
                     physical = (
                         (x, y) if request.map_to_physical_xy is None
                         else request.map_to_physical_xy(x, y)
@@ -1026,6 +1084,12 @@ class GlobalFrontierCandidateWorkItemMixin:
             publish = getattr(self, "publish_status", None)
             if callable(publish):
                 publish("local_work_item_rehydration", **report)
+        if cache_key is not None:
+            self._local_work_item_rehydration_cache_key = cache_key
+            self._local_work_item_rehydration_cache_value = (list(candidates), report)
+            self._local_work_item_rehydration_cache_refs = (
+                mask, steps, strict_steps, getattr(request, "validation", None),
+            )
         return candidates
 
 
