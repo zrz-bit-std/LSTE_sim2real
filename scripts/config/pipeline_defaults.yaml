@@ -4,7 +4,7 @@
 
 # Simulation world and task. Change all three together when evaluating another
 # scene/task. TASK_ID must exist in TASK_JSON.
-WORLD: worlds/sim2real/real_lab.world
+WORLD: worlds/sim2real/real_world_v2.world
 TASK_JSON: model/Data_exchange/vlm_prompt/lab/real_lab.json
 TASK_ID: real_lab
 
@@ -18,8 +18,8 @@ TASK_ID: real_lab
 # corridor (inner faces y = 8.045 / 9.845, 1.80 m wide): 0.855 m from the
 # south wall, 0.945 m from the north wall, and 1.48 m from the nearest
 # corridor furniture (corr_n_ext_1 at 13.80 / 9.76, behind-left of the robot).
-PRO3_SPAWN_X: 15.0
-PRO3_SPAWN_Y: 9.0
+PRO3_SPAWN_X: 15.30
+PRO3_SPAWN_Y: 8.93
 PRO3_SPAWN_Z: 0.1
 PRO3_SPAWN_YAW: 0
 
