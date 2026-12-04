@@ -111,6 +111,8 @@ class WeDetectSmallObjectBoostTest(unittest.TestCase):
         node._last_tile_search_monotonic = float("-inf")
         node._tile_fast_until_monotonic = float("-inf")
         node._last_inference_metadata = {}
+        node.task_parsed = {"target_ctx": {"left": "table lamp", "right": "plant"}}
+        node.current_task = None
         node.model = _FakeModel()
         return node
 
@@ -156,6 +158,35 @@ class WeDetectSmallObjectBoostTest(unittest.TestCase):
             self.assertAlmostEqual(
                 node.inference_metadata()["small_object_tile_search_interval_seconds"], 2.0
             )
+
+
+    def test_crop_ctx_hit_also_accelerates_tile_search(self):
+        node = self._make_node()
+        img = np.zeros((32, 32, 3), dtype=np.uint8)
+        clock = [20.0]
+
+        def fake_monotonic():
+            return clock[0]
+
+        with patch("lste_wedetect_det_node.time.monotonic", side_effect=fake_monotonic), patch("lste_wedetect_det_node.rospy.loginfo_throttle"):
+            # Unrelated env object does not trigger fast mode.
+            node.model.next_tile_result = ([[0.2, 0.5, 0.2, 0.2]], [0.60], ["chair"], 4)
+            node.infer(img, "yellow cup", ["chair", "table lamp", "plant"])
+            self.assertFalse(node.inference_metadata()["small_object_tile_search_fast_mode"])
+            self.assertEqual(node.inference_metadata()["small_object_tile_search_ctx_candidates"], 0)
+
+            # Next normal interval (+2.0s): ctx object ("table lamp") triggers fast mode!
+            clock[0] = 22.0
+            node.model.next_tile_result = ([[0.3, 0.5, 0.1, 0.2]], [0.75], ["table lamp"], 4)
+            node.infer(img, "yellow cup", ["chair", "table lamp", "plant"])
+            self.assertTrue(node.inference_metadata()["small_object_tile_search_fast_mode"])
+            self.assertEqual(node.inference_metadata()["small_object_tile_search_ctx_candidates"], 1)
+
+            # Next call after 0.30s (< 2.0s normal, >= 0.25s fast) runs crop search!
+            clock[0] = 22.30
+            node.model.next_tile_result = ([], [], [], 4)
+            node.infer(img, "yellow cup", ["chair", "table lamp", "plant"])
+            self.assertEqual(node.model.tile_calls, 3)
 
 
 if __name__ == "__main__":

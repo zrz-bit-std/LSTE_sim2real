@@ -174,18 +174,24 @@ class WeDetectDetNode(DetectionNodeBase):
                 list(labels) + tiled_labels,
             )
             self._last_tile_search_monotonic = now
+            ctx_terms = self._ctx_terms()
             tiled_target_candidates = sum(
                 1 for label in tiled_labels if label == prompt_a
             )
-            if tiled_target_candidates > 0:
+            tiled_ctx_candidates = sum(
+                1
+                for label in tiled_labels
+                if any(term in str(label or "").lower() for term in ctx_terms)
+            )
+            if tiled_target_candidates > 0 or tiled_ctx_candidates > 0:
                 self._tile_fast_until_monotonic = (
                     time.monotonic() + self.small_object_fast_tile_ttl
                 )
                 rospy.loginfo_throttle(
                     1.0,
-                    "WeDetect small-object crop detected %s (%d); accelerating crop interval %.2fs -> %.2fs for %.1fs",
-                    prompt_a,
+                    "WeDetect small-object crop detected target=%d ctx=%d; accelerating crop interval %.2fs -> %.2fs for %.1fs",
                     tiled_target_candidates,
+                    tiled_ctx_candidates,
                     self.small_object_tile_interval,
                     self.small_object_fast_tile_interval,
                     self.small_object_fast_tile_ttl,
@@ -197,6 +203,7 @@ class WeDetectDetNode(DetectionNodeBase):
                     time.monotonic() - tile_started, 4
                 ),
                 "small_object_tile_search_target_candidates": tiled_target_candidates,
+                "small_object_tile_search_ctx_candidates": tiled_ctx_candidates,
                 "small_object_tile_search_fast_mode": bool(
                     time.monotonic() < self._tile_fast_until_monotonic
                 ),
@@ -226,6 +233,23 @@ class WeDetectDetNode(DetectionNodeBase):
             torch.tensor(env_scores, dtype=torch.float32),
             env_labels,
         )
+
+    def _ctx_terms(self) -> set:
+        terms = set()
+        task_parsed = getattr(self, "task_parsed", None) or {}
+        target_ctx = task_parsed.get("target_ctx") if isinstance(task_parsed, dict) else None
+        if isinstance(target_ctx, dict):
+            for side in ("left", "right"):
+                val = str(target_ctx.get(side, "") or "").strip().lower()
+                if val and val != "none":
+                    terms.add(val)
+        current_task = getattr(self, "current_task", None)
+        if current_task is not None:
+            for attr in ("ctx_left", "ctx_right"):
+                val = str(getattr(current_task, attr, "") or "").strip().lower()
+                if val and val != "none":
+                    terms.add(val)
+        return terms
 
     def _effective_tile_interval(self, now_monotonic: float) -> float:
         if now_monotonic < self._tile_fast_until_monotonic:
