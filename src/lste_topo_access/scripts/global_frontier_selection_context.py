@@ -58,7 +58,6 @@ class GlobalFrontierSelectionContextMixin:
         self.last_portal_costmap_rejected = 0
         self.last_portal_heading_rejected = 0
         self.last_portal_costmap_fallbacks = 0
-        self.last_wi_filter_dropped = {}
         self.last_portal_endpoint = None
         self.last_portal_covered_destination_skips = 0
         self.last_portal_source_side_rejections = 0
@@ -196,17 +195,6 @@ class GlobalFrontierSelectionContextMixin:
             if (getattr(self, "gp_portal_assistance_enabled", False)
                     and record.get("gp_authentication_state") != "completed"):
                 continue
-            if bool(record.get("self_loop", False)):
-                continue
-            try:
-                if (
-                    record.get("source_place_id") is not None
-                    and record.get("destination_place_id") is not None
-                    and int(record.get("source_place_id")) == int(record.get("destination_place_id"))
-                ):
-                    continue
-            except (TypeError, ValueError):
-                pass
             if (int(source_place_id) not in (record.get("source_place_id"), record.get("destination_place_id"))
                     or record.get("state") not in ("certified", "selected", "crossed")):
                 continue
@@ -641,7 +629,6 @@ class GlobalFrontierSelectionContextMixin:
                 map_to_physical_xy=map_to_physical_xy,
                 resolution=message.info.resolution,
                 sensor_horizon_m=horizon,
-                occupied=occupied,
             )
             supports = self._scope_observation_supports_to_source_place(
                 supports,
@@ -657,77 +644,7 @@ class GlobalFrontierSelectionContextMixin:
             else:
                 occupied_mask = None
             if getattr(self, "wi_quality_filter_enabled", False):
-                from global_frontier_grid import conservative_clearance_cells
                 from global_frontier_pass_policy import filter_frontier_supports
-                protected_portal_rc = []
-                portal_ledger = getattr(self, "portal_hypothesis_ledger", None)
-                if portal_ledger is not None:
-                    map_frame = getattr(getattr(message, "header", None), "frame_id", "map") or "map"
-                    res_m = max(1e-6, float(message.info.resolution))
-                    ox = float(message.info.origin.position.x)
-                    oy = float(message.info.origin.position.y)
-                    for rec in portal_ledger.snapshot() or ():
-                        if (
-                            not isinstance(rec, dict)
-                            or rec.get("source_place_id") != int(source_place_id)
-                            or rec.get("exploration_suppressed", False)
-                        ):
-                            continue
-                        gxy = rec.get("gate_xy") or rec.get("xy") or rec.get("gate_odom")
-                        if gxy is None:
-                            continue
-                        try:
-                            if rec.get("gate_odom") is not None and gxy is rec.get("gate_odom") and hasattr(self, "transform_xy"):
-                                mxy = self.transform_xy(map_frame, "odom", float(gxy[0]), float(gxy[1]))
-                            elif hasattr(self, "transform_xy") and rec.get("gate_xy") is not None:
-                                mxy = self.transform_xy(map_frame, "odom", float(gxy[0]), float(gxy[1]))
-                            else:
-                                mxy = (float(gxy[0]), float(gxy[1]))
-                        except Exception:
-                            mxy = None
-                        if mxy is None:
-                            continue
-                        pc = int(math.floor((float(mxy[0]) - ox) / res_m))
-                        pr = int(math.floor((float(mxy[1]) - oy) / res_m))
-                        if 0 <= pr < known_free.shape[0] and 0 <= pc < known_free.shape[1]:
-                            protected_portal_rc.append((pr, pc))
-                strict_scope_mask = scope_mask
-                if occupied_mask is not None and hasattr(self, "inflate"):
-                    clr_cells = conservative_clearance_cells(
-                        float(getattr(self, "clearance", 0.45)),
-                        float(message.info.resolution),
-                    )
-                    strict_free_mask = np.asarray(known_free, dtype=bool) & (~self.inflate(occupied_mask, clr_cells))
-                    strict_scope_mask = (
-                        strict_free_mask
-                        if scope_mask is None
-                        else (strict_free_mask & np.asarray(scope_mask, dtype=bool))
-                    )
-                semantic_hotspot_rc = []
-                hotspots_mem = getattr(self, "semantic_hotspots", None)
-                if hotspots_mem is not None and source_place_id is not None:
-                    map_frame = getattr(getattr(message, "header", None), "frame_id", "map") or "map"
-                    res_m = max(1e-6, float(message.info.resolution))
-                    ox = float(message.info.origin.position.x)
-                    oy = float(message.info.origin.position.y)
-                    for cl in hotspots_mem._clusters_by_place.get(int(source_place_id), ()):
-                        try:
-                            hx, hy = float(cl["x"]), float(cl["y"])
-                            if hasattr(self, "transform_xy"):
-                                mxy = self.transform_xy(map_frame, "odom", hx, hy)
-                            else:
-                                mxy = (hx, hy)
-                        except Exception:
-                            mxy = None
-                        if mxy is None:
-                            continue
-                        hc = int(math.floor((float(mxy[0]) - ox) / res_m))
-                        hr = int(math.floor((float(mxy[1]) - oy) / res_m))
-                        if 0 <= hr < known_free.shape[0] and 0 <= hc < known_free.shape[1]:
-                            semantic_hotspot_rc.append((hr, hc))
-                _dfs_obj = getattr(self, "place_dfs", None)
-                _dfs_st = () if _dfs_obj is None else tuple(getattr(_dfs_obj, "stack", ()) or ())
-                wi_is_child_room = (len(_dfs_st) > 1) if _dfs_st else (int(source_place_id) != 1)
                 supports, _dropped_supports = filter_frontier_supports(
                     supports,
                     occupied_mask,
@@ -735,28 +652,6 @@ class GlobalFrontierSelectionContextMixin:
                     min_arc_cells=int(getattr(self, "wi_min_arc_cells", 3)),
                     min_support_cells=int(getattr(self, "wi_min_support_cells", 6)),
                     min_gap_width_m=float(getattr(self, "wi_min_gap_width_m", 0.70)),
-                    known_free=known_free,
-                    unknown=unknown,
-                    allowed_viewpoint_mask=strict_scope_mask,
-                    corner_filter_enabled=bool(getattr(self, "wi_corner_filter_enabled", True)),
-                    corner_radius_m=float(getattr(self, "wi_corner_radius_m", 1.35)),
-                    max_corner_arc_span_m=float(getattr(self, "wi_corner_max_arc_span_m", 1.80)),
-                    wall_backed_corner_ray_m=float(getattr(self, "wi_wall_backed_corner_ray_m", 1.60)),
-                    min_viewpoint_clearance_m=float(getattr(self, "wi_min_wall_clearance_m", 0.75)),
-                    protected_portal_rc=tuple(protected_portal_rc),
-                    semantic_hotspot_rc=tuple(semantic_hotspot_rc),
-                    is_child_room=wi_is_child_room,
-                    cell_xy=lambda row, col: self.cell_xy(message, row, col),
-                    map_to_physical_xy=map_to_physical_xy,
-                )
-                drop_counts = {}
-                for _d_idx, _d_reason in _dropped_supports:
-                    drop_counts[_d_reason] = drop_counts.get(_d_reason, 0) + 1
-                self.last_wi_filter_dropped = drop_counts
-                self._last_wi_filter_ctx = (
-                    tuple(protected_portal_rc),
-                    tuple(semantic_hotspot_rc),
-                    bool(wi_is_child_room),
                 )
             if (
                 getattr(self, "pass_policy_enabled", False)
@@ -841,6 +736,26 @@ class GlobalFrontierSelectionContextMixin:
                     corridor_min_unknown_cells=int(
                         getattr(self, "pass_corridor_min_unknown_cells", 30)
                     ),
+                    evidence_driven=bool(
+                        getattr(self, "newgen_b3", __import__("os").getenv("LSTE_NEWGEN_B3", "1") == "1")
+                    ),
+                    has_uninspected_child_portals=bool(
+                        self._place_has_uninspected_child_portals(source_place_id)
+                        if callable(getattr(self, "_place_has_uninspected_child_portals", None))
+                        else any(
+                            getattr(p, "source_place_id", None) == source_place_id
+                            and getattr(p, "destination_place_id", None) is None
+                            and not getattr(p, "retired", False)
+                            for p in (getattr(getattr(self, "event_graph", None), "portals", {}) or {}).values()
+                        )
+                    ),
+                    high_semantic=bool(
+                        float((place_ev or {}).get("semantic_score", 0.0) or 0.0) >= 0.35
+                    ),
+                    small_or_flicker_target=bool(
+                        int((place_ev or {}).get("target_hits", 0) or 0) > 0
+                        or int((place_ev or {}).get("sus_hits", 0) or 0) > 0
+                    ),
                 )
                 pass_sigs = getattr(self, "_pass_policy_last_sig_by_place", None)
                 if pass_sigs is None:
@@ -882,18 +797,25 @@ class GlobalFrontierSelectionContextMixin:
                     exited = getattr(self, "place_pass_exited", None)
                     if exited is None:
                         exited = self.place_pass_exited = set()
+                    first_exit = int(source_place_id) not in exited
                     exited.add(int(source_place_id))
-                    self.publish_status(
-                        "place_pass_fast_exit_triggered",
-                        place_id=int(source_place_id),
-                        pass_duration_s=round(pass_dur, 2),
-                        wall_backed_count=len(policy["wall_backed_indices"]),
-                        reason="sustained_pass_no_positive_clues",
-                    )
+                    if first_exit:
+                        if policy.get("mode") == "room_pass_evidence_exit":
+                            self.publish_status(
+                                "newgen_b3_dwell_exit",
+                                place_id=int(source_place_id),
+                                b_dwell_s=round(pass_dur, 2),
+                                b_observations=int((place_ev or {}).get("observations", 0) or 0),
+                                b_wall_backed=len(policy["wall_backed_indices"]),
+                            )
+                        self.publish_status(
+                            "place_pass_fast_exit_triggered",
+                            place_id=int(source_place_id),
+                            pass_duration_s=round(pass_dur, 2),
+                            wall_backed_count=len(policy["wall_backed_indices"]),
+                            reason="sustained_pass_no_positive_clues",
+                        )
             active_sus_hotspots = ()
-            hs_map = getattr(self, "_active_sus_hotspot_xys_by_place", None)
-            if hs_map is None:
-                hs_map = self._active_sus_hotspot_xys_by_place = {}
             if (
                 source_place_id is not None
                 and int(source_place_id) in getattr(self, "place_sus_locked", ())
@@ -918,121 +840,42 @@ class GlobalFrontierSelectionContextMixin:
                             c for c in _hotspots.clusters(int(source_place_id))
                             if int(c.get("hits", 0)) >= 2
                         ]
-                        hs_map[int(source_place_id)] = tuple(
-                            (float(c["x"]), float(c["y"])) for c in all_hs
+                        hs_xys = [(float(c["x"]), float(c["y"])) for c in all_hs]
+                        kept_supports = []
+                        for s in supports:
+                            anchor = getattr(s, "anchor_xy", None)
+                            if anchor is None:
+                                kept_supports.append(s)
+                                continue
+                            phys_anchor = (
+                                anchor if map_to_physical_xy is None
+                                else map_to_physical_xy(float(anchor[0]), float(anchor[1]))
+                            )
+                            if phys_anchor is None or any(
+                                math.hypot(float(phys_anchor[0]) - hx, float(phys_anchor[1]) - hy) <= 3.0
+                                for hx, hy in hs_xys
+                            ):
+                                kept_supports.append(s)
+                        supports = tuple(kept_supports)
+                        prune_non_hs = getattr(ledger, "prune_non_hotspot_observations", None)
+                        pruned_ids = (
+                            prune_non_hs(int(source_place_id), hs_xys, keep_radius=3.0, now=now)
+                            if callable(prune_non_hs) else []
                         )
-                    else:
-                        hs_map.pop(int(source_place_id), None)
-                else:
-                    hs_map.pop(int(source_place_id), None)
-            elif source_place_id is not None:
-                hs_map.pop(int(source_place_id), None)
+                        if pruned_ids:
+                            pub = getattr(self, "publish_status", None)
+                            if callable(pub):
+                                pub(
+                                    "sus_place_non_hotspot_wis_pruned",
+                                    place_id=int(source_place_id),
+                                    pruned_wi_ids=list(pruned_ids),
+                                    active_hotspot_count=len(active_sus_hotspots),
+                                )
             work_item_cells, work_item_details = ledger.reconcile(
                 source_place_id,
                 supports,
                 now=now,
             )
-            if (
-                getattr(self, "wi_quality_filter_enabled", False)
-                and bool(getattr(self, "wi_corner_filter_enabled", True))
-                and occupied_mask is not None
-                and hasattr(ledger, "prune_corner_work_items")
-            ):
-                from global_frontier_pass_policy import anchor_is_corner_dead_end
-                _p_portals, _p_hs, _p_child = getattr(
-                    self, "_last_wi_filter_ctx", ((), (), False)
-                )
-                _kept_rc = []
-                for _sup in supports or ():
-                    _fc = getattr(_sup, "frontier_cells", ()) or ()
-                    if _fc:
-                        _kept_rc.append((
-                            sum(c[0] for c in _fc) / float(len(_fc)),
-                            sum(c[1] for c in _fc) / float(len(_fc)),
-                        ))
-                _map_frame = getattr(getattr(message, "header", None), "frame_id", "map") or "map"
-                _res_m = max(1e-6, float(message.info.resolution))
-                _ox = float(message.info.origin.position.x)
-                _oy = float(message.info.origin.position.y)
-                _corner_rad = float(getattr(self, "wi_corner_radius_m", 1.35))
-
-                def _eval_corner_item(wi_item):
-                    anc = wi_item.get("anchor_xy")
-                    if anc is None:
-                        return None
-                    try:
-                        ax, ay = float(anc[0]), float(anc[1])
-                        if hasattr(self, "transform_xy"):
-                            mxy = self.transform_xy(_map_frame, "odom", ax, ay)
-                        else:
-                            mxy = (ax, ay)
-                    except Exception:
-                        mxy = None
-                    if mxy is None:
-                        return None
-                    arc_r = (float(mxy[1]) - _oy) / _res_m
-                    arc_c = (float(mxy[0]) - _ox) / _res_m
-                    nrm_rc = None
-                    nrm = wi_item.get("normal_xy")
-                    if nrm is not None:
-                        try:
-                            nx, ny = float(nrm[0]), float(nrm[1])
-                            if hasattr(self, "transform_xy"):
-                                o_m = self.transform_xy(_map_frame, "odom", 0.0, 0.0)
-                                n_m = self.transform_xy(_map_frame, "odom", nx, ny)
-                                if o_m is not None and n_m is not None:
-                                    dnx = float(n_m[0]) - float(o_m[0])
-                                    dny = float(n_m[1]) - float(o_m[1])
-                                    nlen = math.hypot(dnx, dny)
-                                    if nlen > 1e-6:
-                                        nrm_rc = (dny / nlen, dnx / nlen)
-                            else:
-                                nlen = math.hypot(nx, ny)
-                                if nlen > 1e-6:
-                                    nrm_rc = (ny / nlen, nx / nlen)
-                        except Exception:
-                            nrm_rc = None
-                    return anchor_is_corner_dead_end(
-                        (arc_r, arc_c),
-                        nrm_rc,
-                        known_free,
-                        unknown,
-                        occupied_mask,
-                        _res_m,
-                        corner_radius_m=_corner_rad,
-                        protected_portal_rc=_p_portals,
-                        semantic_hotspot_rc=_p_hs,
-                        is_child_room=_p_child,
-                        active_frontier_rc=tuple(_kept_rc),
-                    )
-
-                _pruned_items = ledger.prune_corner_work_items(
-                    source_place_id, _eval_corner_item, now=now,
-                )
-                if _pruned_items:
-                    _drops = dict(getattr(self, "last_wi_filter_dropped", {}) or {})
-                    for _pid, _preason in _pruned_items:
-                        _drops[_preason] = _drops.get(_preason, 0) + 1
-                    self.last_wi_filter_dropped = _drops
-                _drop_now = dict(getattr(self, "last_wi_filter_dropped", {}) or {})
-                if _drop_now or _pruned_items:
-                    _cf_sigs = getattr(self, "_wi_corner_filter_sig_by_place", None)
-                    if _cf_sigs is None:
-                        _cf_sigs = self._wi_corner_filter_sig_by_place = {}
-                    _cf_sig = (
-                        tuple(sorted(_drop_now.items())),
-                        tuple(_pid for _pid, _ in _pruned_items),
-                    )
-                    if _cf_sigs.get(int(source_place_id)) != _cf_sig:
-                        _cf_sigs[int(source_place_id)] = _cf_sig
-                        _pub = getattr(self, "publish_status", None)
-                        if callable(_pub):
-                            _pub(
-                                "wi_corner_filter_applied",
-                                place_id=int(source_place_id),
-                                dropped=_drop_now,
-                                pruned_ids=[_pid for _pid, _ in _pruned_items],
-                            )
             if (
                 source_place_id is not None
                 and int(source_place_id) in getattr(self, "place_sus_locked", ())

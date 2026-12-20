@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 """ROS input callbacks that update GoalManager mission state."""
 
+import json
 import rospy
 from geometry_msgs.msg import Pose2D, PoseStamped, Twist, Vector3Stamped
 from sensor_msgs.msg import CameraInfo, Image, LaserScan
@@ -51,6 +52,9 @@ class GoalManagerInputCallbacksMixin:
         if self.current_state == STATE_LOCKED:
             if self.locked_enter_time is None:
                 self.locked_enter_time = now
+            a6 = getattr(self, "a6_events", None)
+            if a6 is not None:
+                a6.on_locked(self, source="state_locked", now=now)
         else:
             self.locked_enter_time = None
             if self.target_done_require_locked:
@@ -105,8 +109,13 @@ class GoalManagerInputCallbacksMixin:
 
     def apply_dets(self, msg: LsteDetections):
         """Forward one detector frame to the detection evidence state machine."""
-        record_detector_frame(self, msg)
+        fresh = record_detector_frame(self, msg)
         handle_detections(self, msg)
+        pub = getattr(self, "pub_terminal_alignment", None)
+        if fresh and pub is not None:
+            from newgen_alignment import terminal_grant
+            grant = terminal_grant(self, msg, rospy.get_time())
+            pub.publish(String(data=json.dumps(grant, sort_keys=True)))
 
     def on_scores(self, msg: LsteScores):
         return self._enqueue_or_apply(self, EventType.SCORES_UPDATED, msg, self.apply_scores)
@@ -142,6 +151,9 @@ class GoalManagerInputCallbacksMixin:
             # A task-version change invalidates the previous semantic
             # obligation. Never carry a confirmed target into a new mission.
             self.clear_target_memory(preserve_obligation=False)
+            if hasattr(self, "successor"):
+                from goal_manager_runtime_state import reset_search_monitors
+                reset_search_monitors(self)
             self.target_room_entry_goal = None
             self.target_room_entry_retry_blocked = False
             self.target_room_entry_blocked_route_id = 0

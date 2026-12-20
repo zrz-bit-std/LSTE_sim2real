@@ -2,6 +2,7 @@
 import copy
 import json
 import math
+import os
 import threading
 
 import rospy
@@ -18,16 +19,30 @@ except ImportError:
     LsteState = None
 
 from lste_cmd_vel_visual_align import (
-    SusAObserveController,
+    SmoothSpeedGovernor,
     TargetVisualAlignController,
+    alignment_authorized,
+    compute_swept_scan_metrics,
     state_speed_ceiling,
 )
-from utils.route_ownership import normalize_ownership
+from utils.route_ownership import normalize_ownership, graph_route_admission_error
 
 
 class CmdVelMuxNode:
     def __init__(self):
         rospy.init_node("lste_cmd_vel_mux")
+        self.check_ownership = os.getenv("LSTE_NEWGEN_A4", "1") == "1"
+        self.last_valid_output = None
+        self.parallax_direction = os.getenv("LSTE_NEWGEN_A1", "1") == "1"
+        self.parallax_linear = os.getenv("LSTE_NEWGEN_A1_LINEAR", "1") == "1"
+        self.newgen_b2 = os.getenv("LSTE_NEWGEN_B2", "1") == "1"
+        self.newgen_b4 = os.getenv("LSTE_NEWGEN_B4", "1") == "1"
+        self.newgen_b5 = os.getenv("LSTE_NEWGEN_B5", "1") == "1"
+        self.smooth_governor = SmoothSpeedGovernor()
+        self.scan_metrics = None
+        self.b5_last_det_stamp = None
+        self.b5_last_det_rx_wall = None
+        self.b5_valid_det_hits = 0
         self.mode = str(rospy.get_param("~initial_mode", "teb")).strip().lower()
         if self.mode not in ("sappo", "teleop", "teb"):
             self.mode = "teb"
@@ -98,16 +113,16 @@ class CmdVelMuxNode:
             0.05, float(rospy.get_param("~governor_decel", 0.60))
         )
         self.governor_min_gap = max(
-            0.05, float(rospy.get_param("~governor_min_gap", 0.45))
+            0.05, float(rospy.get_param("~governor_min_gap", 0.30))
         )
         self.governor_max_speed = max(
             0.0, float(rospy.get_param("~governor_max_speed", 0.50))
         )
         self.sus_max_speed = max(
-            0.0, float(rospy.get_param("~sus_max_speed", 0.58))
+            0.0, float(rospy.get_param("~sus_max_speed", 0.40))
         )
         self.locked_max_speed = max(
-            0.0, float(rospy.get_param("~locked_max_speed", 0.40))
+            0.0, float(rospy.get_param("~locked_max_speed", 0.30))
         )
         self.target_visual_align_enabled = str(
             rospy.get_param("~target_visual_align_enabled", True)
@@ -116,25 +131,21 @@ class CmdVelMuxNode:
             rospy.get_param("~junction_slowdown_enabled", True)
         ).strip().lower() in ("1", "true", "yes", "on")
         self.junction_side_opening_range = max(
-            1.0, float(rospy.get_param("~junction_side_opening_range", 2.80))
+            1.0, float(rospy.get_param("~junction_side_opening_range", 2.40))
         )
         self.junction_max_speed = max(
-            0.0, float(rospy.get_param("~junction_max_speed", 0.42))
+            0.0, float(rospy.get_param("~junction_max_speed", 0.35))
         )
         self.scan_side_max = 0.0
         self.lste_state = 0
-        self.lste_subtype = ""
         self.odom_yaw = None
-        self.visual_align = TargetVisualAlignController()
-        self.sus_a_observe_enabled = str(
-            rospy.get_param("~sus_a_observe_enabled", True)
-        ).strip().lower() in ("1", "true", "yes", "on")
-        self.sus_a_observe_duration_s = max(
-            0.0, float(rospy.get_param("~sus_a_observe_duration_s", 2.0))
-        )
-        self.sus_a_observe = SusAObserveController(
-            observe_duration_s=self.sus_a_observe_duration_s
-        )
+        self.visual_align = TargetVisualAlignController(yield_on_turn=self.newgen_b4)
+        self.explicit_alignment = self.parallax_direction and os.getenv(
+            "LSTE_NEWGEN_A1_PHASES", "0") == "1"
+        self.alignment_grant = {}
+        if self.explicit_alignment:
+            self.alignment_sub = rospy.Subscriber(
+                "/lste/terminal_alignment", String, self.on_alignment_grant, queue_size=1)
         self.scan_forward_min = float("inf")
         self.scan_stamp = None
         self.scan_received_time = None
@@ -326,40 +337,45 @@ class CmdVelMuxNode:
             st = int(getattr(message, "state", 0))
         except (TypeError, ValueError):
             st = 0
-        subtype = str(getattr(message, "subtype", "") or "")
-        should_immediate_stop = False
         with self.lock:
-            prev_sus_a = SusAObserveController.is_sus_a(self.lste_state, self.lste_subtype)
             self.lste_state = st
-            self.lste_subtype = subtype
             if st != 2:
                 self.visual_align.clear()
-            if getattr(self, "sus_a_observe_enabled", False):
-                self.sus_a_observe.update_state(st, subtype)
-                now_sus_a = SusAObserveController.is_sus_a(st, subtype)
-                should_immediate_stop = (
-                    now_sus_a
-                    and not prev_sus_a
-                    and self.mode in ("teb", "sappo")
-                    and not self.task_done
-                    and not self.navigation_hold
-                    and not self.hard_reset_hold
-                )
-        if should_immediate_stop:
-            self.output_pub.publish(Twist())
-            self.publish_status(
-                source="none",
-                input_command=None,
-                output_command=Twist(),
-                active=True,
-                block_reason="none",
-                governor_reason="not_evaluated",
-                governor_limit=None,
-                filter_reason="sus_a_immediate_stop",
-            )
+
+    def on_alignment_grant(self, message):
+        try:
+            data = json.loads(message.data)
+            if not isinstance(data, dict):
+                return
+            stamp = float(data.get("stamp", 0.))
+        except (TypeError, ValueError):
+            return
+        with self.lock:
+            if stamp < float(self.alignment_grant.get("stamp", 0.)):
+                return
+            self.alignment_grant = data
+            self.visual_align.clear()
+            if data.get("authorized") is True:
+                self.visual_align.record_detection(data.get("cx"), stamp, self.odom_yaw)
 
     def on_detections(self, message):
         dets = getattr(message, "target_dets", None) or ()
+        try:
+            _now_t = rospy.get_time()
+            _st = float(message.header.stamp.to_sec())
+        except Exception:
+            _now_t = None
+            _st = 0.0
+        with self.lock:
+            if _st > 0.0:
+                self.b5_last_det_stamp = _st
+            self.b5_last_det_rx_wall = _now_t
+            if dets:
+                self.b5_valid_det_hits = min(10, int(getattr(self, "b5_valid_det_hits", 0)) + 1)
+            else:
+                self.b5_valid_det_hits = max(0, int(getattr(self, "b5_valid_det_hits", 0)) - 1)
+        if getattr(self, "explicit_alignment", False):
+            return
         if not dets:
             return
         best = max(dets, key=lambda d: float(getattr(d, "score", 0.0) or 0.0))
@@ -369,7 +385,6 @@ class CmdVelMuxNode:
         now_s = rospy.get_time()
         with self.lock:
             self.visual_align.record_detection(cx, now_s, self.odom_yaw)
-            self.sus_a_observe.record_detection(cx, now_s, self.odom_yaw)
 
     def on_scan(self, message):
         """Track the minimum range in the forward sector for the governor."""
@@ -383,14 +398,22 @@ class CmdVelMuxNode:
                 elif math.radians(65.0) <= abs(angle) <= math.radians(105.0) and value < 15.0:
                     side_max = max(side_max, float(value))
             angle += float(message.angle_increment)
+        metrics = (
+            compute_swept_scan_metrics(
+                message.ranges, message.angle_min, message.angle_increment
+            )
+            if getattr(self, "newgen_b5", False) else None
+        )
         with self.lock:
             self.scan_forward_min = forward
             self.scan_side_max = side_max
+            if metrics is not None:
+                self.scan_metrics = metrics
             stamp = message.header.stamp.to_sec()
             self.scan_stamp = stamp if stamp > 0.0 else None
             self.scan_received_time = rospy.get_time()
 
-    def _governed_linear(self, linear):
+    def _governed_linear(self, linear, angular_z=0.0):
         """Cap forward speed by the braking distance available ahead.
 
         Uses the standard kinematic stopping bound: from speed v the robot
@@ -398,24 +421,58 @@ class CmdVelMuxNode:
         the robot can always halt before the nearest obstacle it can see, no
         matter what upstream layer commanded the motion.
         """
+        self._last_b5_info = None
         if linear <= 0.0:
             return linear, None, "not_forward"
         with self.lock:
             clearance = self.scan_forward_min
             lste_state = getattr(self, "lste_state", 0)
             side_max = float(getattr(self, "scan_side_max", 0.0) or 0.0)
-        junction_open = (
-            getattr(self, "junction_slowdown_enabled", False)
-            and side_max >= float(getattr(self, "junction_side_opening_range", 2.80))
-        )
-        effective_max = state_speed_ceiling(
-            lste_state,
-            self.governor_max_speed,
-            getattr(self, "sus_max_speed", 0.58),
-            getattr(self, "locked_max_speed", 0.40),
-            junction_opening=junction_open,
-            junction_max_speed=getattr(self, "junction_max_speed", 0.42),
-        )
+            metrics = getattr(self, "scan_metrics", None)
+        if getattr(self, "newgen_b5", False) and metrics is not None:
+            turning = abs(float(angular_z or 0.0)) > 0.25
+            corridor = metrics["corridor_turn"] if turning else metrics["corridor_straight"]
+            swept = min(corridor, metrics["nose_min"])
+            clearance = swept
+            now_t = rospy.get_time()
+            with self.lock:
+                det_st = getattr(self, "b5_last_det_stamp", None)
+                det_hits = int(getattr(self, "b5_valid_det_hits", 0) or 0)
+            det_age = (None if det_st is None else max(0.0, float(now_t) - float(det_st)))
+            abs_w = abs(float(angular_z or 0.0))
+            est_vis_win = (
+                min(4.0, (0.78 / abs_w) if abs_w > 0.15 else (swept / max(0.25, float(linear))))
+                if math.isfinite(swept) else None
+            )
+            effective_max, b5_info = self.smooth_governor.evaluate(
+                now_t,
+                lste_state,
+                self.governor_max_speed,
+                getattr(self, "sus_max_speed", 0.58),
+                getattr(self, "locked_max_speed", 0.40),
+                swept,
+                metrics["left_min"],
+                metrics["right_min"],
+                metrics["side_max"],
+                angular_z=angular_z,
+                det_age_s=det_age,
+                valid_det_hits=det_hits,
+                est_visible_window_s=est_vis_win,
+            )
+            self._last_b5_info = b5_info
+        else:
+            junction_open = (
+                getattr(self, "junction_slowdown_enabled", False)
+                and side_max >= float(getattr(self, "junction_side_opening_range", 2.80))
+            )
+            effective_max = state_speed_ceiling(
+                lste_state,
+                self.governor_max_speed,
+                getattr(self, "sus_max_speed", 0.58),
+                getattr(self, "locked_max_speed", 0.40),
+                junction_opening=junction_open,
+                junction_max_speed=getattr(self, "junction_max_speed", 0.42),
+            )
         if not math.isfinite(clearance) or clearance <= 0.0:
             if linear > effective_max:
                 return effective_max, effective_max, "state_speed_limited"
@@ -528,33 +585,20 @@ class CmdVelMuxNode:
         # SA-PPO, teleop) at the actuator boundary.  ``message`` is copied so
         # the source's own command object is never mutated.
         governed = copy.deepcopy(message)
-        sus_a_override = False
-        if source in ("teb", "sappo") and getattr(self, "sus_a_observe_enabled", False):
-            with self.lock:
-                sus_ctrl = getattr(self, "sus_a_observe", None)
-                lste_state = getattr(self, "lste_state", 0)
-                lste_subtype = getattr(self, "lste_subtype", "")
-                odom_yaw = getattr(self, "odom_yaw", None)
-                if sus_ctrl is not None:
-                    sus_a_override, vx, wz, sus_reason = sus_ctrl.compute_command(
-                        lste_state,
-                        lste_subtype,
-                        rospy.get_time(),
-                        odom_yaw,
-                        governed.linear.x,
-                        governed.angular.z,
-                    )
-                else:
-                    sus_a_override, vx, wz, sus_reason = False, governed.linear.x, governed.angular.z, None
-            if sus_a_override:
-                governed.linear.x = vx
-                governed.angular.z = wz
-                filter_reason = sus_reason
-        if not sus_a_override and source == "teb" and getattr(self, "target_visual_align_enabled", False):
+        if (source == "teb" and getattr(self, "target_visual_align_enabled", False)
+                and not (command_identity or {}).get("uninstalled_stop")):
             with self.lock:
                 align_ctrl = getattr(self, "visual_align", None)
                 lste_state = getattr(self, "lste_state", 0)
                 odom_yaw = getattr(self, "odom_yaw", None)
+                if getattr(self, "explicit_alignment", False):
+                    allowed = alignment_authorized(
+                        self.alignment_grant, command_identity, rospy.get_time(),
+                        governed.linear.x, governed.angular.z)
+                    command_identity = dict(command_identity or {},
+                                            direction_owner="terminal" if allowed else "teb")
+                    if not allowed:
+                        align_ctrl = None
                 if align_ctrl is not None:
                     override, vx, wz, align_reason = align_ctrl.compute_command(
                         lste_state,
@@ -565,13 +609,35 @@ class CmdVelMuxNode:
                     )
                 else:
                     override, vx, wz, align_reason = False, governed.linear.x, governed.angular.z, None
-            if override:
+            # A visual turn also requests vx=0. In 040327 this suppressed
+            # translation even after steering was fixed. Keep both requests
+            # advisory on an authenticated side-step, before the governor.
+            if (getattr(self, "parallax_direction", False)
+                    and (command_identity or {}).get("parallax_authorized")):
+                command_identity = dict(command_identity, direction_owner="teb")
+                if override:
+                    command_identity["visual_request"] = [vx, wz, align_reason]
+                    if not getattr(self, "parallax_linear", True):
+                        governed.linear.x = vx
+            elif override:
                 governed.linear.x = vx
                 governed.angular.z = wz
                 filter_reason = align_reason
         governed.linear.x, governor_limit, governor_reason = self._governed_linear(
-            float(governed.linear.x)
+            float(governed.linear.x), float(governed.angular.z)
         )
+        b5_info = getattr(self, "_last_b5_info", None)
+        if b5_info is not None:
+            command_identity = dict(command_identity or {}, b5=b5_info)
+        if (source == "teb" and command_identity and command_identity.get("active_action")
+                and not command_identity.get("uninstalled_stop")):
+            self.last_valid_output = {
+                "stamp": rospy.get_time(), "linear_x": governed.linear.x,
+                "angular_z": governed.angular.z,
+                "sequence": command_identity.get("command_sequence"),
+                "transaction_id": command_identity.get("transaction_id"),
+                "route_id": command_identity.get("route_id"),
+            }
         self.output_pub.publish(governed)
         self.publish_status(
             source=source,
@@ -642,9 +708,9 @@ class CmdVelMuxNode:
                 self.teb_contract_last_transaction_id = 0
                 self.teb_contract_last_sequence = 0
                 self.teb_contract_identity = None
+                self.last_valid_output = None
+                self.alignment_grant = {}
                 self.reset_teb_filter()
-                self.visual_align.clear()
-                self.sus_a_observe.clear(clear_last_bbox=True)
                 self.scan_forward_min = float("inf")
                 self.scan_stamp = None
                 self.scan_received_time = None
@@ -748,10 +814,14 @@ class CmdVelMuxNode:
         """Stop on an untrusted command instead of executing stale motion."""
         with self.lock:
             self.teb_contract_rejection_count += 1
+            expected = dict(getattr(self, "teb_contract_identity", None) or {})
+            last_output = getattr(self, "last_valid_output", None)
         rejection_identity = dict(identity or {})
         rejection_identity.update(
             {
                 "identity_mismatch": True,
+                "expected": expected,
+                "last_valid_output": last_output,
                 "rejection_reason": str(reason),
             }
         )
@@ -825,6 +895,10 @@ class CmdVelMuxNode:
                 payload.get("planner_contract_sequence", 0) or 0
             )
             active_action = bool(payload.get("active_action", False))
+            work_item_id = int(payload.get("work_item_id") or 0)
+            attempt_id = int(payload.get("attempt_id") or 0)
+            goal_tx = int(payload.get("active_goal_transaction_id") or 0)
+            planner_seq = int(payload.get("planner_command_sequence") or 0)
             raw_map_epoch = payload.get("map_epoch")
             map_epoch = (
                 None
@@ -851,9 +925,12 @@ class CmdVelMuxNode:
         identity = {
             "transaction_id": transaction_id,
             "command_sequence": command_sequence,
-            "planner_command_sequence": int(
-                payload.get("planner_command_sequence", 0) or 0
-            ),
+            "planner_command_sequence": planner_seq,
+            "work_item_id": work_item_id,
+            "attempt_id": attempt_id,
+            "active_goal_transaction_id": goal_tx,
+            "turn_error": payload.get("turn_error"),
+            "active_target_track_id": str(payload.get("active_target_track_id", "")),
             "planner_transaction_id": planner_transaction_id,
             "active_action_transaction_id": active_transaction_id,
             "graph_transaction_id": graph_transaction_id,
@@ -870,6 +947,7 @@ class CmdVelMuxNode:
             "map_epoch": map_epoch,
             "planner_map_epoch": planner_map_epoch,
             "active_action_map_epoch": active_map_epoch,
+            "active_intent_source": str(payload.get("active_intent_source", "unknown")),
             "decision": str(payload.get("decision", "unknown") or "unknown"),
             "state": str(payload.get("state", "unknown") or "unknown"),
         }
@@ -877,6 +955,23 @@ class CmdVelMuxNode:
         input_command.linear.x = linear_x
         input_command.angular.z = angular_z
         nonzero = abs(linear_x) > 0.001 or abs(angular_z) > 0.001
+        strict = getattr(self, "check_ownership", False)
+        admission = ""
+        if strict:
+            admission = graph_route_admission_error(
+                identity, route_id, identity["active_intent_source"])
+            if not graph_owned and work_item_id > 0 and attempt_id <= 0:
+                admission = "missing_observation_attempt_id"
+        installed = bool(
+            active_action and transaction_id == planner_transaction_id == active_transaction_id > 0
+            and route_id == planner_route_id == active_route_id > 0
+            and planner_action_generation == active_action_generation > 0
+            and map_epoch is not None and map_epoch == planner_map_epoch == active_map_epoch
+            and (not graph_owned or graph_transaction_id == planner_graph_transaction_id
+                 == active_graph_transaction_id) and not admission
+        )
+        identity["parallax_authorized"] = installed and identity["active_intent_source"] == "target_parallax"
+        identity["uninstalled_stop"] = strict and not nonzero and not installed
         with self.lock:
             last_transaction_id = self.teb_contract_last_transaction_id
             last_sequence = self.teb_contract_last_sequence
@@ -887,6 +982,15 @@ class CmdVelMuxNode:
                 and command_sequence <= last_sequence
             ):
                 reason = "stale_command_transaction"
+            elif not math.isfinite(linear_x) or not math.isfinite(angular_z):
+                reason = "invalid_velocity"
+            elif nonzero and admission:
+                reason = admission
+            elif (strict and transaction_id == last_transaction_id and active_action
+                  and active_action_generation < int(
+                      (getattr(self, "teb_contract_identity", None) or {}).get(
+                          "active_action_generation", 0))):
+                reason = "stale_action_generation"
             elif nonzero and planner_transaction_id != transaction_id:
                 reason = "planner_transaction_mismatch"
             elif nonzero and route_id <= 0:
@@ -960,13 +1064,17 @@ class CmdVelMuxNode:
                 reason = "active_map_epoch_mismatch"
             else:
                 reason = ""
-            if not reason:
+            # A zero from a newer, uninstalled plan may stop the robot but
+            # cannot advance the watermark past the running action.
+            if not reason and not identity["uninstalled_stop"]:
                 self.teb_contract_last_transaction_id = transaction_id
                 self.teb_contract_last_sequence = command_sequence
                 self.teb_contract_identity = identity
         if reason:
             self._reject_teb_contract(reason, identity, input_command)
             return
+        if identity["uninstalled_stop"]:
+            input_command = Twist()
         self._process_teb_command(input_command, identity)
 
     def _process_teb_command(self, message, command_identity=None):
@@ -982,6 +1090,26 @@ class CmdVelMuxNode:
             # gives the vehicle an in-place turn without changing the planner.
             command.linear.x = 0.0
             filter_reason = "forward_only_reverse_clamp"
+            # B2 open-space arc conversion: during exploration routes with wide
+            # forward clearance, convert a pure reverse-clamped spin into a
+            # gentle forward arc (always bounded by the hard braking governor).
+            if (
+                getattr(self, "newgen_b2", False)
+                and abs(float(command.angular.z)) >= 0.35
+                and isinstance(command_identity, dict)
+                and str(command_identity.get("active_intent_source") or "") == "global_slam_frontier"
+                and str(command_identity.get("active_route_kind") or command_identity.get("route_kind") or "") in ("frontier_endpoint", "portal_transition", "")
+                and str(command_identity.get("state") or "") == "PASS_THROUGH"
+            ):
+                with self.lock:
+                    _m = getattr(self, "scan_metrics", None)
+                    _fwd = min(_m["corridor_turn"], _m["nose_min"]) if _m is not None else float(self.scan_forward_min)
+                if math.isfinite(_fwd) and _fwd >= 1.15:
+                    _decel = max(0.2, float(getattr(self, "governor_max_decel", 0.60) or 0.60))
+                    _gap = float(getattr(self, "governor_safety_gap", 0.45) or 0.45)
+                    _brake = math.sqrt(2.0 * _decel * max(0.0, _fwd - _gap))
+                    command.linear.x = min(0.125, 0.5 * _brake)
+                    filter_reason = "b2_open_arc_turn"
             # A negative first sample is TEB's way of entering a turn when
             # forward motion is infeasible. The next points already contain
             # the turn, so use that fresh planner intent to avoid one zero
@@ -1034,7 +1162,7 @@ class CmdVelMuxNode:
         if self.require_teb_command_contract:
             self._reject_teb_contract("missing_transaction_identity", input_command=message)
             return
-        self._process_teb_command(message, self.teb_contract_identity)
+        self._process_teb_command(message, None)
 
     def on_teb_feedback(self, message):
         """Cache the next angular motion in TEB's selected trajectory.

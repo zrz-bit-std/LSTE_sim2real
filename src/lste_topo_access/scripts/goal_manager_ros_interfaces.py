@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 """ROS publishers, subscribers, and timer wiring for GoalManager."""
 
+import os
 import rospy
 from geometry_msgs.msg import Pose2D, PoseStamped, Twist, Vector3Stamped
 from nav_msgs.msg import OccupancyGrid
@@ -28,6 +29,10 @@ class GoalManagerRosInterfacesMixin:
         self.pub_goal_diagnostic = rospy.Publisher(
             "/lste/goal_diagnostic", String, queue_size=10
         )
+        if (os.getenv("LSTE_NEWGEN_A1", "1") == "1" and
+                os.getenv("LSTE_NEWGEN_A1_PHASES", "0") == "1"):
+            self.pub_terminal_alignment = rospy.Publisher(
+                "/lste/terminal_alignment", String, queue_size=1, latch=False)
         self.pub_goal_intent = rospy.Publisher(
             self.goal_intent_topic, String, queue_size=1, latch=True
         )
@@ -116,4 +121,5 @@ class GoalManagerRosInterfacesMixin:
                 self.fixed_goal_click_topic, PoseStamped, self.on_fixed_goal_click, queue_size=1,
             )
 
-        self.timer = rospy.Timer(rospy.Duration(0.2), self.on_timer)  # 5Hz
+        _b2_tick = __import__("os").getenv("LSTE_NEWGEN_B2", "1") == "1"
+        self.timer = rospy.Timer(rospy.Duration(0.08 if _b2_tick else 0.2), self.on_timer)

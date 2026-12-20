@@ -16,11 +16,11 @@
   <arg name="spawn_pro3" default="true"/>
 
   <!-- 默认 world，允许从命令行覆盖为任意 .world 路径 -->
-  <arg name="world_name" default="$(find lste_core)/../../worlds/sim2real/real_lab.world"/>
+  <arg name="world_name" default="$(find lste_core)/../../worlds/sim2real/real_world_v2.world"/>
   <arg name="extra_gazebo_args" default=""/>
 
-  <arg name="x" default="5.2"/>
-  <arg name="y" default="0.0"/>
+  <arg name="x" default="15.30"/>
+  <arg name="y" default="8.93"/>
   <arg name="z" default="0.1"/>
   <arg name="yaw" default="0.0"/>
 

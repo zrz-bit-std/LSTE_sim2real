@@ -22,8 +22,9 @@ class GlobalFrontierLifecycleMixin:
 
     def _initialize_lifecycle_manager(self):
         gp = rospy.get_param
+        _b2_tick = __import__("os").getenv("LSTE_NEWGEN_B2", "1") == "1"
         self.lifecycle_tick_period = max(
-            0.05, float(gp("~lifecycle_tick_period", 0.2))
+            0.05, float(gp("~lifecycle_tick_period", 0.08 if _b2_tick else 0.2))
         )
         self.time_provider = getattr(self, "time_provider", None) or ClockProvider()
         self.lifecycle_manager = LifecycleManager(
@@ -120,6 +121,11 @@ class GlobalFrontierLifecycleMixin:
         except (AttributeError, TypeError, ValueError, json.JSONDecodeError):
             return None
         if not isinstance(payload, dict):
+            return None
+        if (event_type == EventType.REPLAN_REQUESTED
+                and payload.get("reason") == "successor_replan_pending"):
+            # Only the Planner's own prior receipt is a valid retry anchor.
+            # Never let the retry adopt an externally supplied lifecycle.
             return None
         if event_type == EventType.NAV_FAILED:
             source = str(
@@ -878,8 +884,6 @@ class GlobalFrontierLifecycleMixin:
     def _apply_navfn_result(self, message):
         if not isinstance(message, dict):
             return None
-        if message.get("stored"):
-            return None
         GlobalFrontierPlanningNavfnMixin._store_navfn_validation_result(
             self,
             message.get("key"),
@@ -933,6 +937,33 @@ class GlobalFrontierLifecycleMixin:
         if isinstance(message, dict):
             if message.get("event") in ("immediate_plan", "terminal_replan"):
                 self.last_planning_wall = 0.0
+            return None
+        # A status sample may lag a phase transition. Never invalidate a
+        # live portal return or release fence for an idle recovery request.
+        try:
+            request = json.loads(message.data)
+        except (AttributeError, TypeError, ValueError):
+            return None
+        if not isinstance(request, dict):
+            return None
+        if request.get("reason") == "successor_replan_pending":
+            pending = getattr(self, "pending_replan_request_id", 0)
+            receipt = request.get("retry_planner_lifecycle")
+            if not (pending > 0 and type(receipt) is int and receipt > 0
+                    and receipt == self.lifecycle_manager.current_transaction_id
+                    and request.get("retry_of_replan") == pending
+                    and request.get("request_id") == pending + 1
+                    and request.get("force_region_recovery") is True
+                    and str(getattr(self, "pending_replan_reason", "")).startswith("successor_")):
+                self.publish_status("successor_replan_deferred", reason="stale_replan_receipt",
+                                    replan_request_id=request.get("request_id"))
+                return None
+        if str(request.get("reason", "")).startswith("successor_") and (
+                getattr(self, "active_portal_authentication", lambda: None)() is not None
+                or getattr(self, "awaiting_controller_lease_release_ack", False)
+                or getattr(self, "active_frontier", None) is not None):
+            self.publish_status("successor_replan_deferred", reason="execution_owned",
+                                replan_request_id=request.get("request_id"))
             return None
         self.lifecycle_manager.begin_transaction(State.IDLE)
         return GlobalFrontierEventCallbacksMixin.apply_replan_request(

@@ -144,7 +144,21 @@ def handle_detections(manager, msg):
     evidence = _record_candidate(manager, msg, det, score, box_size, now)
     if evidence is None:
         return
-    if not _update_target_heading(manager, evidence):
+    manager._last_target_ray_for_a6 = (None, False)
+    heading_ok = _update_target_heading(manager, evidence)
+    a6 = getattr(manager, "a6_events", None)
+    if a6 is not None:
+        last_ray, last_from_tf = getattr(manager, "_last_target_ray_for_a6", (None, False))
+        a6.on_detection(
+            manager,
+            msg,
+            det,
+            now,
+            evidence.image_stamp_seconds,
+            ray=last_ray,
+            origin_from_tf=last_from_tf,
+        )
+    if not heading_ok:
         return
     _apply_confirmation_policy(manager, evidence)
 
@@ -184,6 +198,7 @@ def _record_candidate(manager, msg, det, score, box_size, now):
         manager.target_candidate_viewpoint_yaw_delta = 0.0
         manager.target_candidate_viewpoint_diverse = False
         manager.target_ray_history = []
+        manager.target_along_route_rays = []
     _update_viewpoint_baseline(manager, within_window)
     center_delta = float("inf")
     if (
@@ -384,14 +399,23 @@ def _update_target_heading(manager, evidence):
                 else manager.target_last_heading
             )
             rays = list(getattr(manager, "target_ray_history", []))
-            rays.append((
+            current_ray = (
                 manager.target_last_observation_odom,
                 (
                     math.cos(float(ray_heading)),
                     math.sin(float(ray_heading)),
                 ),
-            ))
+            )
+            rays.append(current_ray)
             manager.target_ray_history = rays[-6:]
+            manager._last_target_ray_for_a6 = (current_ray, bool(origin_from_tf))
+            if origin_from_tf and getattr(manager, "target_track_id", ""):
+                track = str(manager.target_track_id)
+                buf = [item for item in getattr(manager, "target_along_route_rays", ()) if item.get("track") == track]
+                cur_ray = rays[-1]
+                if all(math.dist(item["ray"][0], cur_ray[0]) >= 0.04 for item in buf):
+                    buf.append({"track": track, "from_tf": True, "ray": cur_ray})
+                    manager.target_along_route_rays = buf[-12:]
             estimate = estimate_target_point(manager.target_ray_history)
             if estimate is not None:
                 manager.target_hypothesis_xy = estimate.point_xy
@@ -524,6 +548,9 @@ def _apply_confirmation_policy(manager, evidence):
                 target_ray_count=len(getattr(manager, "target_ray_history", [])),
             )
         manager.target_follow_confirmed = True
+        a6 = getattr(manager, "a6_events", None)
+        if a6 is not None:
+            a6.on_locked(manager, source="follow_confirmed", now=now)
         manager.target_reinspection_pending = False
         manager.target_last_seen = now
         approach_transaction = getattr(

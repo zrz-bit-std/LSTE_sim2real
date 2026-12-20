@@ -9,7 +9,7 @@
   <arg name="body_cloud_topic" default="/pro3/os_cloud_node/points"/>
   <arg name="odom_topic" default="/pro3/wheel_odom"/>
   <arg name="global_frame" default="map"/>
-  <arg name="max_linear_speed" default="0.60"/>
+  <arg name="max_linear_speed" default="0.50"/>
   <arg name="teb_xy_goal_tolerance" default="0.35"/>
   <arg name="controller_mode" default="teb"/>
   <arg name="goal_topic" default="/lste/final_goal"/>
@@ -296,7 +296,7 @@
     <param name="local_costmap/resolution" value="0.05"/>
     <param name="local_costmap/robot_radius" value="0.25"/>
     <!-- Keep the physical footprint (0.25 m, matching pro3 0.35x0.35 m box)
-         hard, with a compact inflation band (<0.425 m) for 0.85 m doors. -->
+         hard, with a compact inflation band for the laboratory corridors. -->
     <param name="local_costmap/inflation_radius" value="0.40"/>
     <param name="local_costmap/cost_scaling_factor" value="3.0"/>
     <param name="local_costmap/obstacle_layer/observation_sources" value="laser"/>

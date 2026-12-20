@@ -376,6 +376,7 @@ class GoalManagerGoalOutputMixin:
             String(data=json.dumps(intent, sort_keys=True))
         )
         self.pub_goal_intent.publish(String(data=json.dumps(intent, sort_keys=True)))
+        self.release_intent = dict(intent)
         self.target_terminal_observation_intent_sent = True
         self.target_terminal_observation_pending_transaction = int(
             self.goal_command_id
@@ -524,6 +525,12 @@ class GoalManagerGoalOutputMixin:
         # movement to downstream consumers and made diagnosis impossible.
         # Fixed-goal mode is the exception: its latched periodic republish is
         # intentional for late controller subscribers.
+        frontier_route_changed = bool(
+            self.goal_source == "global_slam_frontier"
+            and int(getattr(self, "global_frontier_route_id", 0) or 0) > 0
+            and int(getattr(self, "global_frontier_route_id", 0) or 0)
+            != int(getattr(self, "last_published_frontier_route_id", 0) or 0)
+        )
         if (
             previous_goal is not None
             and not force_republish
@@ -539,6 +546,7 @@ class GoalManagerGoalOutputMixin:
                 )
             )
             and not frontier_context_changed
+            and not frontier_route_changed
         ):
             return False
         if not self._canonical_goal_identity_ready(self.goal_source):
@@ -760,6 +768,8 @@ class GoalManagerGoalOutputMixin:
             "stamp": rospy.Time.now().to_sec(),
             "lifecycle_transaction_id": lifecycle_id,
         })
+        if hasattr(self, "successor"):
+            self.successor.command = dict(command)
         self.pub_goal_command.publish(String(data=json.dumps(command, sort_keys=True)))
         if self.goal_source == "global_slam_frontier":
             from portal_authentication_turn_contract import authentication_turn_contract

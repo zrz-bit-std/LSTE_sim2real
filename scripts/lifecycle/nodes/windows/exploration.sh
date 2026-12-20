@@ -44,7 +44,7 @@ start_exploration_windows() {
       portal_authentication_retry_cooldown:=${GLOBAL_FRONTIER_AUTH_RETRY_COOLDOWN:-5.0} \\
       room_view_core_deg:=${GLOBAL_FRONTIER_ROOM_VIEW_CORE_DEG:-45.0} \\
       room_view_arc_deg:=${GLOBAL_FRONTIER_ROOM_VIEW_ARC_DEG:-90.0} \\
-      room_view_min_depth:=${GLOBAL_FRONTIER_ROOM_VIEW_MIN_DEPTH:--0.3} \\
+      room_view_min_depth:=${GLOBAL_FRONTIER_ROOM_VIEW_MIN_DEPTH:--0.15} \\
       post_turn_stall_timeout:=$GLOBAL_FRONTIER_POST_TURN_STALL_TIMEOUT \\
       unreachable_grace:=$GLOBAL_FRONTIER_UNREACHABLE_GRACE rejected_timeout:=$GLOBAL_FRONTIER_REJECTED_TIMEOUT \\
       completed_radius:=$GLOBAL_FRONTIER_COMPLETED_RADIUS \\
@@ -60,7 +60,7 @@ start_exploration_windows() {
       heading_hard_limit_deg:=$GLOBAL_FRONTIER_HEADING_HARD_LIMIT_DEG \\
       heading_semantic_override_enabled:=$GLOBAL_FRONTIER_HEADING_SEMANTIC_OVERRIDE_ENABLED \\
       heading_semantic_override_min_score:=$GLOBAL_FRONTIER_HEADING_SEMANTIC_OVERRIDE_MIN_SCORE \\
-      heading_semantic_override_min_margin:=${GLOBAL_FRONTIER_HEADING_SEMANTIC_OVERRIDE_MIN_MARGIN:-0.40} \\
+      heading_semantic_override_min_margin:=${GLOBAL_FRONTIER_HEADING_SEMANTIC_OVERRIDE_MIN_MARGIN:-0.20} \\
       room_turn_soft_limit_deg:=${GLOBAL_FRONTIER_ROOM_TURN_SOFT_LIMIT_DEG:-60.0} \\
       room_turn_straight_score_tolerance:=${GLOBAL_FRONTIER_ROOM_TURN_STRAIGHT_SCORE_TOLERANCE:-0.25} \\
       conservative_portal_prefilter_enabled:=${GLOBAL_FRONTIER_CONSERVATIVE_PORTAL_PREFILTER_ENABLED:-true} \\
@@ -69,24 +69,19 @@ start_exploration_windows() {
       wi_min_support_cells:=${GLOBAL_FRONTIER_WI_MIN_SUPPORT_CELLS:-6} \\
       wi_min_gap_width_m:=${GLOBAL_FRONTIER_WI_MIN_GAP_WIDTH_M:-0.70} \\
       wi_open_space_relocation_enabled:=${GLOBAL_FRONTIER_WI_OPEN_SPACE_RELOCATION_ENABLED:-true} \\
-      wi_corner_filter_enabled:=${GLOBAL_FRONTIER_WI_CORNER_FILTER_ENABLED:-true} \\
-      wi_corner_radius_m:=${GLOBAL_FRONTIER_WI_CORNER_RADIUS_M:-1.35} \\
-      wi_corner_max_arc_span_m:=${GLOBAL_FRONTIER_WI_CORNER_MAX_ARC_SPAN_M:-1.80} \\
-      wi_wall_backed_corner_ray_m:=${GLOBAL_FRONTIER_WI_WALL_BACKED_CORNER_RAY_M:-1.60} \\
-      wi_min_wall_clearance_m:=${GLOBAL_FRONTIER_WI_MIN_WALL_CLEARANCE_M:-0.75} \\
       pass_policy_enabled:=${GLOBAL_FRONTIER_PASS_POLICY_ENABLED:-true} \\
       room_pass_min_seconds:=${GLOBAL_FRONTIER_ROOM_PASS_MIN_SECONDS:-6.0} \\
       room_pass_max_seconds:=${GLOBAL_FRONTIER_ROOM_PASS_MAX_SECONDS:-8.0} \\
       pass_wall_backed_ray_m:=${GLOBAL_FRONTIER_PASS_WALL_BACKED_RAY_M:-2.2} \\
       pass_corridor_min_unknown_cells:=${GLOBAL_FRONTIER_PASS_CORRIDOR_MIN_UNKNOWN_CELLS:-30} \\
-      room_view_settle_seconds:=${GLOBAL_FRONTIER_ROOM_SETTLE_SECONDS:-1.0} \\
+      room_view_settle_seconds:=${GLOBAL_FRONTIER_ROOM_SETTLE_SECONDS:-0.65} \\
       room_view_settle_adaptive_enabled:=${GLOBAL_FRONTIER_ROOM_SETTLE_ADAPTIVE_ENABLED:-true} \\
-      room_view_settle_min_seconds:=${GLOBAL_FRONTIER_ROOM_SETTLE_MIN_SECONDS:-0.5} \\
-      room_view_settle_max_seconds:=${GLOBAL_FRONTIER_ROOM_SETTLE_MAX_SECONDS:-2.5} \\
+      room_view_settle_min_seconds:=${GLOBAL_FRONTIER_ROOM_SETTLE_MIN_SECONDS:-0.2} \\
+      room_view_settle_max_seconds:=${GLOBAL_FRONTIER_ROOM_SETTLE_MAX_SECONDS:-0.65} \\
       portal_auth_entry_goal_margin:=${GLOBAL_FRONTIER_PORTAL_AUTH_ENTRY_GOAL_MARGIN:-0.40} \\
       portal_auth_commit_in_place_enabled:=${GLOBAL_FRONTIER_PORTAL_AUTH_COMMIT_IN_PLACE_ENABLED:-true} \\
-      portal_auth_early_commit_min_score:=${GLOBAL_FRONTIER_PORTAL_AUTH_EARLY_COMMIT_MIN_SCORE:-0.45} \\
-      portal_auth_early_commit_min_margin:=${GLOBAL_FRONTIER_PORTAL_AUTH_EARLY_COMMIT_MIN_MARGIN:-0.25} \\
+      portal_auth_early_commit_min_score:=${GLOBAL_FRONTIER_PORTAL_AUTH_EARLY_COMMIT_MIN_SCORE:-0.16} \\
+      portal_auth_early_commit_min_margin:=${GLOBAL_FRONTIER_PORTAL_AUTH_EARLY_COMMIT_MIN_MARGIN:-0.15} \\
       heading_semantic_override_max_attempts:=$GLOBAL_FRONTIER_HEADING_SEMANTIC_OVERRIDE_MAX_ATTEMPTS \
       heading_semantic_override_hold_seconds:=$GLOBAL_FRONTIER_HEADING_SEMANTIC_OVERRIDE_HOLD_SECONDS \\
       successor_smooth_heading_limit_deg:=$TEB_FRONTIER_EARLY_HANDOFF_MAX_HEADING_DEG \\

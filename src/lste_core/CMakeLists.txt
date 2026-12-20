@@ -171,6 +171,10 @@ catkin_install_python(PROGRAMS
   DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
 )
 
+install(DIRECTORY scripts/utils/
+  DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}/utils
+  FILES_MATCHING PATTERN "*.py"
+)
 install(FILES
   scripts/lste_cmd_vel_visual_align.py
   DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}

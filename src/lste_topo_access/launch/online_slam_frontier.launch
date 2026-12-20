@@ -11,12 +11,11 @@
   <!-- Candidate validation follows the same inflated grid used by Navfn. -->
   <arg name="costmap_topic" default="/move_base/global_costmap/costmap"/>
   <arg name="costmap_updates_topic" default="/move_base/global_costmap/costmap_updates"/>
-  <!-- Extend the online map for long single-test corridors whose spawn
-       pose is west of the production environment window. -->
-  <arg name="map_xmin" default="-14.0"/>
-  <arg name="map_xmax" default="40.0"/>
-  <arg name="map_ymin" default="-11.0"/>
-  <arg name="map_ymax" default="23.0"/>
+  <!-- Cover the full lab in the initial odometry frame, including map tile rounding. -->
+  <arg name="map_xmin" default="-2.0"/>
+  <arg name="map_xmax" default="56.0"/>
+  <arg name="map_ymin" default="-2.0"/>
+  <arg name="map_ymax" default="34.0"/>
   <arg name="costmap_max_age" default="3.0"/>
   <arg name="costmap_stationary_pose_epsilon" default="0.01"/>
   <!-- Connectivity validation is throttled because the rolling local
@@ -175,20 +174,15 @@
   <arg name="wi_min_support_cells" default="6"/>
   <arg name="wi_min_gap_width_m" default="0.70"/>
   <arg name="wi_open_space_relocation_enabled" default="true"/>
-  <arg name="wi_corner_filter_enabled" default="true"/>
-  <arg name="wi_corner_radius_m" default="1.35"/>
-  <arg name="wi_corner_max_arc_span_m" default="1.80"/>
-  <arg name="wi_wall_backed_corner_ray_m" default="1.60"/>
-  <arg name="wi_min_wall_clearance_m" default="0.75"/>
   <arg name="pass_policy_enabled" default="true"/>
   <arg name="room_pass_min_seconds" default="6.0"/>
   <arg name="room_pass_max_seconds" default="8.0"/>
   <arg name="pass_wall_backed_ray_m" default="2.2"/>
   <arg name="pass_corridor_min_unknown_cells" default="30"/>
-  <arg name="room_view_settle_seconds" default="1.0"/>
+  <arg name="room_view_settle_seconds" default="0.65"/>
   <arg name="room_view_settle_adaptive_enabled" default="true"/>
-  <arg name="room_view_settle_min_seconds" default="0.5"/>
-  <arg name="room_view_settle_max_seconds" default="2.5"/>
+  <arg name="room_view_settle_min_seconds" default="0.2"/>
+  <arg name="room_view_settle_max_seconds" default="0.65"/>
   <arg name="portal_auth_entry_goal_margin" default="0.40"/>
   <arg name="portal_auth_commit_in_place_enabled" default="true"/>
   <arg name="portal_auth_early_commit_min_score" default="0.16"/>
@@ -234,9 +228,8 @@
     <param name="linearUpdate" value="0.15"/>
     <param name="angularUpdate" value="0.15"/>
     <param name="maxUrange" value="10.0"/>
-    <!-- real_lab.world occupies roughly x=[-11.7, 37.8], y=[-9.1, 21.0]
-         with 1.80 m doors and ~650 m^2 free area. Use 10 cm global cells
-         for fast Python BFS while keeping 5 cm local costmap resolution. -->
+    <!-- At startup map and odom coincide. The walls of real_world_v2 span
+         x=[0.065,49.965], y=[4.955,30.305] metres in this frame. -->
     <param name="delta" value="0.10"/>
     <param name="xmin" value="$(arg map_xmin)"/>
     <param name="xmax" value="$(arg map_xmax)"/>
@@ -330,11 +323,6 @@
     <param name="wi_min_support_cells" value="$(arg wi_min_support_cells)"/>
     <param name="wi_min_gap_width_m" value="$(arg wi_min_gap_width_m)"/>
     <param name="wi_open_space_relocation_enabled" value="$(arg wi_open_space_relocation_enabled)"/>
-    <param name="wi_corner_filter_enabled" value="$(arg wi_corner_filter_enabled)"/>
-    <param name="wi_corner_radius_m" value="$(arg wi_corner_radius_m)"/>
-    <param name="wi_corner_max_arc_span_m" value="$(arg wi_corner_max_arc_span_m)"/>
-    <param name="wi_wall_backed_corner_ray_m" value="$(arg wi_wall_backed_corner_ray_m)"/>
-    <param name="wi_min_wall_clearance_m" value="$(arg wi_min_wall_clearance_m)"/>
     <param name="pass_policy_enabled" value="$(arg pass_policy_enabled)"/>
     <param name="room_pass_min_seconds" value="$(arg room_pass_min_seconds)"/>
     <param name="room_pass_max_seconds" value="$(arg room_pass_max_seconds)"/>

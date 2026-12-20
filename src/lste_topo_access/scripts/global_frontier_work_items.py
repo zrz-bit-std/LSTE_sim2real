@@ -126,7 +126,6 @@ class PlaceWorkItemLedger:
     def _new_item(
         self, place_id, support_cells, now, xy=None,
         reason="unknown_boundary_discovered", anchor_xy=None, normal_xy=None,
-        preferred_viewpoint_xy=None,
     ):
         xy = self._normalise_xy(xy)
         item = {
@@ -140,7 +139,6 @@ class PlaceWorkItemLedger:
             "y": None if xy is None else xy[1],
             "anchor_xy": self._normalise_xy(anchor_xy),
             "normal_xy": self._normalise_direction(normal_xy),
-            "preferred_viewpoint_xy": self._normalise_xy(preferred_viewpoint_xy),
             "support_cells": support_cells,
             # Semantic state: only observation evidence may resolve this.
             "state": WORK_UNRESOLVED,
@@ -319,11 +317,6 @@ class PlaceWorkItemLedger:
                 )
                 if item.get("normal_xy") is None and support_direction is not None:
                     item["normal_xy"] = support_direction
-                preferred_vp = self._normalise_xy(
-                    getattr(support, "preferred_viewpoint_xy", None)
-                )
-                if preferred_vp is not None:
-                    item["preferred_viewpoint_xy"] = preferred_vp
                 item["updated_at"] = float(now)
                 match = (
                     "resolved_descendant"
@@ -337,7 +330,6 @@ class PlaceWorkItemLedger:
                     now,
                     anchor_xy=getattr(support, "anchor_xy", None),
                     normal_xy=getattr(support, "normal_xy", None),
-                    preferred_viewpoint_xy=getattr(support, "preferred_viewpoint_xy", None),
                 )
                 match = "created"
             boundary = self._normalise_xy(getattr(support, "boundary_xy", None))
@@ -468,26 +460,16 @@ class PlaceWorkItemLedger:
         item.setdefault("route_rejections", []).append(rejection)
         item["last_reason"] = str(reason)
         item["updated_at"] = float(now)
-        _abandonable_reasons = (
-            "navfn_place_scope_path_leak",
-            "navfn_unreachable",
-            "navfn_endpoint_offset",
-        )
-        _abandonable_kinds = ("frontier_observation", "semantic_hotspot")
-        if str(reason) in _abandonable_reasons and item.get("kind") in _abandonable_kinds:
-            matching = [
-                r for r in item.get("route_rejections", ())
-                if str(r.get("reason", "")) in _abandonable_reasons
-            ]
-            distinct_vps = {
-                (round(float(r["viewpoint_xy"][0]) * 4.0), round(float(r["viewpoint_xy"][1]) * 4.0))
-                for r in matching
-                if isinstance(r.get("viewpoint_xy"), (list, tuple))
-                and len(r["viewpoint_xy"]) >= 2
-            }
-            if len(distinct_vps) >= 4 or len(matching) >= 6:
+        if str(reason) == "navfn_place_scope_path_leak" and item.get("kind") == "frontier_observation":
+            norm_epoch = self._normalise_epoch(map_epoch)
+            leak_count = sum(
+                1 for r in item.get("route_rejections", ())
+                if str(r.get("reason", "")) == "navfn_place_scope_path_leak"
+                and (norm_epoch is None or r.get("map_epoch") == norm_epoch)
+            )
+            if leak_count >= 4:
                 self.abandon_unreachable(
-                    item_id, now, str(reason),
+                    item_id, now, "navfn_place_scope_path_leak",
                 )
         return item, rejection
 
@@ -869,32 +851,6 @@ class PlaceWorkItemLedger:
             item["updated_at"] = float(now)
             pruned.append(int(item["id"]))
         return pruned
-
-    def prune_corner_work_items(self, place_id, evaluator, now=0.0):
-        """Resolve idle unresolved frontier WIs whose anchor is now a corner dead-end."""
-        if place_id is None or not callable(evaluator):
-            return ()
-        try:
-            pid = int(place_id)
-        except (TypeError, ValueError):
-            return ()
-        pruned = []
-        for item in self._items.values():
-            if (
-                int(item.get("place_id", -1)) != pid
-                or item.get("kind", "frontier_observation") != "frontier_observation"
-                or item.get("state") != WORK_UNRESOLVED
-                or item.get("active_attempt_id") is not None
-            ):
-                continue
-            reason = evaluator(item)
-            if not reason:
-                continue
-            item["state"] = WORK_RESOLVED
-            item["last_reason"] = str(reason)
-            item["updated_at"] = float(now)
-            pruned.append((int(item["id"]), str(reason)))
-        return tuple(pruned)
 
     def resolve_semantic_hotspot(
         self, place_id, cluster_id, now=0.0, reason="hotspot_inspected",
@@ -1722,14 +1678,6 @@ class PlaceWorkItemLedger:
                     "y": item.get("y"),
                     "anchor_xy": item.get("anchor_xy"),
                     "normal_xy": item.get("normal_xy"),
-                    "preferred_viewpoint_xy": (
-                        None
-                        if item.get("preferred_viewpoint_xy") is None
-                        else [
-                            float(item["preferred_viewpoint_xy"][0]),
-                            float(item["preferred_viewpoint_xy"][1]),
-                        ]
-                    ),
                     "support_cell_count": len(item.get("support_cells", ())),
                     "place_boundary_xy": item.get("place_boundary_xy"),
                     "active_attempt_id": (

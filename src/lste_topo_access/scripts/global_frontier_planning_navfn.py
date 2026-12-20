@@ -1,6 +1,7 @@
 """Navfn startup readiness and exact endpoint validation for frontiers."""
 
 import math
+import os
 import queue
 import threading
 
@@ -20,7 +21,6 @@ class GlobalFrontierPlanningNavfnMixin:
     # bounds CPU/service pressure without holding ``planning_lock``.
     _NAVFN_QUEUE_LIMIT = 8
     _NAVFN_RESULT_LIMIT = 32
-    _NAVFN_PENDING_TIMEOUT_SECONDS = 5.0
 
     def _request_navfn_validation_wake(self, reason="navfn_validation_retry"):
         """Wake event-driven deliberation after a consumed result."""
@@ -39,8 +39,11 @@ class GlobalFrontierPlanningNavfnMixin:
         self._navfn_validation_queue = queue.Queue(
             maxsize=self._NAVFN_QUEUE_LIMIT
         )
-        self._navfn_validation_pending = {}
+        self._navfn_validation_transaction = None
+        self._isolate_validation = os.getenv("LSTE_NEWGEN_A3", "1") == "1"
+        self._navfn_validation_pending = set()
         self._navfn_validation_results = {}
+        self._navfn_waiters = {}
         self._navfn_validation_worker = threading.Thread(
             target=self._navfn_validation_worker_loop,
             name="lste-navfn-validation",
@@ -60,10 +63,19 @@ class GlobalFrontierPlanningNavfnMixin:
 
     def _navfn_validation_key(self, robot_map, goal_xy, frame_id):
         """Return an endpoint identity stable across tiny odometry updates."""
+        rx = self._navfn_validation_number(robot_map[0], 1)
+        ry = self._navfn_validation_number(robot_map[1], 1)
+        if (
+            os.getenv("LSTE_NEWGEN_B1", "1") == "1"
+            and getattr(self, "active_frontier", None) is not None
+            and rx is not None and ry is not None
+        ):
+            rx = round(rx * 2.0) / 2.0
+            ry = round(ry * 2.0) / 2.0
         return (
             str(frame_id or "map").strip().lstrip("/") or "map",
-            self._navfn_validation_number(robot_map[0], 1),
-            self._navfn_validation_number(robot_map[1], 1),
+            rx,
+            ry,
             # Navfn and the SLAM/costmap projections are quantized at the map
             # resolution. Keeping two decimal places made a harmless one-cell
             # reprojection look like a brand-new identity every cycle.
@@ -122,12 +134,13 @@ class GlobalFrontierPlanningNavfnMixin:
                         "completed_wall": now_for(self),
                     }
                 completed_wall = now_for(self)
-                # Commit the worker result directly under _navfn_validation_lock
-                # so a lifecycle transaction bump cannot drop NAVFN_RESULT as
-                # stale and leak the key in _navfn_validation_pending forever.
-                self._store_navfn_validation_result(
-                    key, payload, result, completed_wall
-                )
+                waiters = getattr(self, "_navfn_waiters", None)
+                if waiters is not None:
+                    with self._navfn_validation_lock:
+                        waiter = waiters.pop(key, None)
+                    if waiter is not None:
+                        waiter[1].append((completed_wall, result))
+                        waiter[0].set()
                 lifecycle = getattr(self, "lifecycle_manager", None)
                 if lifecycle is not None:
                     accepted = lifecycle.enqueue_type(
@@ -137,11 +150,17 @@ class GlobalFrontierPlanningNavfnMixin:
                             "payload": payload,
                             "result": result,
                             "completed_wall": completed_wall,
-                            "stored": True,
                         },
                         transaction_id=payload.get("transaction_id"),
                     )
                     if not accepted:
+                        # A bounded lifecycle inbox may be full of causal
+                        # events. Preserve the worker fact in the bounded
+                        # result ledger and release the identity so the next
+                        # Compute phase can consume or retry it.
+                        self._store_navfn_validation_result(
+                            key, payload, result, completed_wall
+                        )
                         rospy.logwarn_throttle(
                             5.0,
                             "Global frontier retained Navfn result after "
@@ -149,6 +168,10 @@ class GlobalFrontierPlanningNavfnMixin:
                             payload["goal_xy"][0],
                             payload["goal_xy"][1],
                         )
+                else:
+                    self._store_navfn_validation_result(
+                        key, payload, result, completed_wall
+                    )
                 rospy.loginfo(
                     "Global frontier Navfn async validation completed "
                     "goal=(%.2f,%.2f) state=%s elapsed=%.3fs",
@@ -347,12 +370,13 @@ class GlobalFrontierPlanningNavfnMixin:
         self, key, payload, result, completed_wall=None,
     ):
         """Commit one worker fact at the lifecycle tick boundary."""
-        del payload
         with self._navfn_validation_lock:
-            if isinstance(self._navfn_validation_pending, dict):
-                self._navfn_validation_pending.pop(key, None)
-            else:
-                self._navfn_validation_pending.discard(key)
+            if (self._isolate_validation and
+                    payload.get("transaction_id") != self._navfn_validation_transaction):
+                # A late callback (including backpressure fallback) must not
+                # retire a replacement request at the same map coordinates.
+                return
+            self._navfn_validation_pending.discard(key)
             if len(self._navfn_validation_results) >= self._NAVFN_RESULT_LIMIT:
                 oldest = next(iter(self._navfn_validation_results), None)
                 if oldest is not None:
@@ -365,6 +389,9 @@ class GlobalFrontierPlanningNavfnMixin:
     def _consume_navfn_validation_result(self, key, payload):
         """Apply one worker result without performing another RPC."""
         with self._navfn_validation_lock:
+            if (self._isolate_validation and
+                    payload.get("transaction_id") != self._navfn_validation_transaction):
+                return None, False
             entry = self._navfn_validation_results.get(key)
             if entry is None:
                 return None, False
@@ -614,31 +641,22 @@ class GlobalFrontierPlanningNavfnMixin:
         )
         now = now_for(self)
         with self._navfn_validation_lock:
+            # LifecycleManager may drop a queued NAVFN_RESULT on replan.
+            # Both pending and completed entries belong to that transaction.
+            # The worker stays bounded and a successor validates from scratch.
+            tx = payload["transaction_id"]
+            if self._isolate_validation and tx != self._navfn_validation_transaction:
+                self._navfn_validation_transaction = tx
+                self._navfn_validation_pending.clear()
+                self._navfn_validation_results.clear()
             cached = self._navfn_validation_results.get(key)
-            if isinstance(self._navfn_validation_pending, dict):
-                submitted_at = self._navfn_validation_pending.get(key)
-                if (
-                    submitted_at is not None
-                    and (float(now) - float(submitted_at))
-                    >= self._NAVFN_PENDING_TIMEOUT_SECONDS
-                ):
-                    self._navfn_validation_pending.pop(key, None)
-                    submitted_at = None
-                pending = submitted_at is not None
-            else:
-                pending = key in self._navfn_validation_pending
+            pending = key in self._navfn_validation_pending
             if cached is None and not pending:
-                if isinstance(self._navfn_validation_pending, dict):
-                    self._navfn_validation_pending[key] = float(now)
-                else:
-                    self._navfn_validation_pending.add(key)
+                self._navfn_validation_pending.add(key)
                 try:
                     self._navfn_validation_queue.put_nowait((key, payload))
                 except queue.Full:
-                    if isinstance(self._navfn_validation_pending, dict):
-                        self._navfn_validation_pending.pop(key, None)
-                    else:
-                        self._navfn_validation_pending.discard(key)
+                    self._navfn_validation_pending.discard(key)
                     self.navfn_last_validation_state = "queue_full"
                     rospy.logwarn_throttle(
                         5.0,
@@ -655,8 +673,28 @@ class GlobalFrontierPlanningNavfnMixin:
                     goal_xy[1],
                 )
         if cached is None:
-            self.navfn_last_validation_state = "pending"
-            return None
+            if (
+                os.getenv("LSTE_NEWGEN_B2", "1") == "1"
+                and getattr(self, "lifecycle_manager", None) is not None
+            ):
+                ev = threading.Event()
+                box = []
+                with self._navfn_validation_lock:
+                    waiters = getattr(self, "_navfn_waiters", None)
+                    if waiters is None:
+                        waiters = self._navfn_waiters = {}
+                    waiters[key] = (ev, box)
+                ev.wait(0.05)
+                with self._navfn_validation_lock:
+                    waiters.pop(key, None)
+                    if box:
+                        if not self._isolate_validation or payload.get("transaction_id") == self._navfn_validation_transaction:
+                            self._navfn_validation_results[key] = box[0]
+                            self._navfn_validation_pending.discard(key)
+                            cached = box[0]
+            if cached is None:
+                self.navfn_last_validation_state = "pending"
+                return None
         result, consumed = self._consume_navfn_validation_result(key, payload)
         if not consumed:
             self.navfn_last_validation_state = "pending"

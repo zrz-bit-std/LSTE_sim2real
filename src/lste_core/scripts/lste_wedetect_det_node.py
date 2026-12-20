@@ -14,6 +14,7 @@ import rospy
 import torch
 
 from utils.detection_node_common import DetectionNodeBase
+from utils.target_flicker_crop_schedule import TargetFlickerCropSchedule
 from utils.wedetect_backend import (
     DEFAULT_CHECKPOINT,
     DEFAULT_LANGUAGE_MODEL,
@@ -68,18 +69,12 @@ class WeDetectDetNode(DetectionNodeBase):
         self.small_object_tile_interval = max(
             0.10, float(rospy.get_param("~wedetect_small_object_tile_interval", 2.0))
         )
-        self.small_object_fast_tile_interval = max(
-            0.10,
-            min(
-                self.small_object_tile_interval,
-                float(rospy.get_param("~wedetect_small_object_fast_tile_interval", 0.25)),
-            ),
+        self.tile_search_schedule = TargetFlickerCropSchedule(
+            normal_interval=self.small_object_tile_interval,
+            fast_interval=rospy.get_param("~wedetect_small_object_flicker_interval", 0.1),
+            flicker_threshold=rospy.get_param("~wedetect_small_object_flicker_threshold", 3),
+            reset_seconds=rospy.get_param("~wedetect_small_object_flicker_reset_seconds", 6.0),
         )
-        self.small_object_fast_tile_ttl = max(
-            0.5, float(rospy.get_param("~wedetect_small_object_fast_tile_ttl", 4.0))
-        )
-        self._last_tile_search_monotonic = float("-inf")
-        self._tile_fast_until_monotonic = float("-inf")
         self._last_inference_metadata = {}
         variant = rospy.get_param("~wedetect_variant", "base")
         rospy.loginfo("Loading WeDetect-%s model with cached text embeddings...", variant)
@@ -137,19 +132,15 @@ class WeDetectDetNode(DetectionNodeBase):
             "small_object_tile_search_tiles": 0,
             "small_object_tile_search_elapsed_seconds": 0.0,
         }
-        # Keep the normal full-frame path at its established TensorRT rate. A
-        # crop pass is a search fallback only and maps every resulting box
-        # back to the original camera frame before common post-processing.
+        # Crop results remain fresh model evidence; repeated target dropouts
+        # accelerate inference rather than holding/replaying an old box.
         now = time.monotonic()
-        tile_interval = self._effective_tile_interval(now)
-        metadata["small_object_tile_search_interval_seconds"] = round(tile_interval, 4)
-        metadata["small_object_tile_search_fast_mode"] = bool(
-            now < self._tile_fast_until_monotonic
-        )
+        task_key = (self.current_task.task_id if self.current_task else "", prompt_a)
+        crop_due = self.tile_search_schedule.due(task_key, now)
         if (
             self.small_object_tile_search_enabled
             and primary_target_count == 0
-            and now - self._last_tile_search_monotonic >= tile_interval
+            and crop_due
         ):
             tile_started = time.monotonic()
             if self.small_object_tile_layout == "center_band":
@@ -173,41 +164,24 @@ class WeDetectDetNode(DetectionNodeBase):
                 list(scores) + tiled_scores,
                 list(labels) + tiled_labels,
             )
-            self._last_tile_search_monotonic = now
-            ctx_terms = self._ctx_terms()
-            tiled_target_candidates = sum(
-                1 for label in tiled_labels if label == prompt_a
-            )
-            tiled_ctx_candidates = sum(
-                1
-                for label in tiled_labels
-                if any(term in str(label or "").lower() for term in ctx_terms)
-            )
-            if tiled_target_candidates > 0 or tiled_ctx_candidates > 0:
-                self._tile_fast_until_monotonic = (
-                    time.monotonic() + self.small_object_fast_tile_ttl
-                )
-                rospy.loginfo_throttle(
-                    1.0,
-                    "WeDetect small-object crop detected target=%d ctx=%d; accelerating crop interval %.2fs -> %.2fs for %.1fs",
-                    tiled_target_candidates,
-                    tiled_ctx_candidates,
-                    self.small_object_tile_interval,
-                    self.small_object_fast_tile_interval,
-                    self.small_object_fast_tile_ttl,
-                )
+            self.tile_search_schedule.searched(now)
             metadata.update({
                 "small_object_tile_search_ran": True,
                 "small_object_tile_search_tiles": tile_count,
                 "small_object_tile_search_elapsed_seconds": round(
                     time.monotonic() - tile_started, 4
                 ),
-                "small_object_tile_search_target_candidates": tiled_target_candidates,
-                "small_object_tile_search_ctx_candidates": tiled_ctx_candidates,
-                "small_object_tile_search_fast_mode": bool(
-                    time.monotonic() < self._tile_fast_until_monotonic
+                "small_object_tile_search_target_candidates": sum(
+                    1 for label in tiled_labels if label == prompt_a
                 ),
             })
+        if self.small_object_tile_search_enabled:
+            self.tile_search_schedule.observe(prompt_a in labels, time.monotonic())
+        metadata.update({
+            "small_object_tile_search_effective_interval_seconds": self.tile_search_schedule.interval,
+            "small_object_tile_search_flicker_count": self.tile_search_schedule.flicker_count,
+            "small_object_tile_search_flicker_boost_active": self.tile_search_schedule.boosted,
+        })
         metadata["inference_elapsed_seconds"] = round(
             time.monotonic() - inference_started, 4
         )
@@ -233,28 +207,6 @@ class WeDetectDetNode(DetectionNodeBase):
             torch.tensor(env_scores, dtype=torch.float32),
             env_labels,
         )
-
-    def _ctx_terms(self) -> set:
-        terms = set()
-        task_parsed = getattr(self, "task_parsed", None) or {}
-        target_ctx = task_parsed.get("target_ctx") if isinstance(task_parsed, dict) else None
-        if isinstance(target_ctx, dict):
-            for side in ("left", "right"):
-                val = str(target_ctx.get(side, "") or "").strip().lower()
-                if val and val != "none":
-                    terms.add(val)
-        current_task = getattr(self, "current_task", None)
-        if current_task is not None:
-            for attr in ("ctx_left", "ctx_right"):
-                val = str(getattr(current_task, attr, "") or "").strip().lower()
-                if val and val != "none":
-                    terms.add(val)
-        return terms
-
-    def _effective_tile_interval(self, now_monotonic: float) -> float:
-        if now_monotonic < self._tile_fast_until_monotonic:
-            return self.small_object_fast_tile_interval
-        return self.small_object_tile_interval
 
     def inference_metadata(self):
         return dict(self._last_inference_metadata)

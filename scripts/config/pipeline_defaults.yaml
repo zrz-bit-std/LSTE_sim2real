@@ -8,16 +8,34 @@ WORLD: worlds/sim2real/real_world_v2.world
 TASK_JSON: model/Data_exchange/vlm_prompt/lab/real_lab.json
 TASK_ID: real_lab
 
+# newgen A interventions. Override each with 0 in the experiment overlay.
+# A1_LINEAR=0 with A1=1 reproduces the yaw-only parallax intervention.
+LSTE_NEWGEN_A1: 1
+LSTE_NEWGEN_A1_LINEAR: 1
+# Independent experiment. Only explicitly granted terminal alignment may steer.
+LSTE_NEWGEN_A1_PHASES: 0
+LSTE_NEWGEN_A2: 1
+LSTE_NEWGEN_A3: 1
+LSTE_NEWGEN_A4: 1
+LSTE_NEWGEN_A5: 1
+# A6 sidecar semantic events (DETECTED/LOCKED/VERIFIED/REACHED); never alters task_done unless FIND_ONLY=1.
+LSTE_NEWGEN_A6: 1
+LSTE_NEWGEN_A6_FIND_ONLY: 0
+# newgen B interventions (continuous exploration, evidence dwell, along-route parallax, smooth speed).
+LSTE_NEWGEN_B1: 1
+LSTE_NEWGEN_B1_DISPATCH: 1
+LSTE_NEWGEN_B2: 1
+LSTE_NEWGEN_B3: 1
+LSTE_NEWGEN_B4: 1
+LSTE_NEWGEN_B5: 1
+
 # Initial Pro3 pose when its model is spawned. X/Y/Z use Gazebo world metres;
 # YAW is radians, counter-clockwise about +Z. Yaw 0 points the Pro3 forward axis
 # along world +X (east). Edit these four values before starting the robot; an
 # already-spawned robot keeps its existing pose.
 #
-# real_lab.world (layout as of 62c9958) occupies x in [0.34, 49.59] and
-# y in [0.08, 29.98]. This spawn sits inside the west part of the lower ring
-# corridor (inner faces y = 8.045 / 9.845, 1.80 m wide): 0.855 m from the
-# south wall, 0.945 m from the north wall, and 1.48 m from the nearest
-# corridor furniture (corr_n_ext_1 at 13.80 / 9.76, behind-left of the robot).
+# real_world_v2 south corridor at x=15.30 spans y=8.035..9.825.
+# Spawn at its midpoint facing east. World coordinates are in metres.
 PRO3_SPAWN_X: 15.30
 PRO3_SPAWN_Y: 8.93
 PRO3_SPAWN_Z: 0.1
@@ -559,11 +577,6 @@ GLOBAL_FRONTIER_WI_MIN_ARC_CELLS: 3
 GLOBAL_FRONTIER_WI_MIN_SUPPORT_CELLS: 6
 GLOBAL_FRONTIER_WI_MIN_GAP_WIDTH_M: 0.70
 GLOBAL_FRONTIER_WI_OPEN_SPACE_RELOCATION_ENABLED: true
-GLOBAL_FRONTIER_WI_CORNER_FILTER_ENABLED: true
-GLOBAL_FRONTIER_WI_CORNER_RADIUS_M: 1.35
-GLOBAL_FRONTIER_WI_CORNER_MAX_ARC_SPAN_M: 1.80
-GLOBAL_FRONTIER_WI_WALL_BACKED_CORNER_RAY_M: 1.60
-GLOBAL_FRONTIER_WI_MIN_WALL_CLEARANCE_M: 0.75
 GLOBAL_FRONTIER_PASS_POLICY_ENABLED: true
 GLOBAL_FRONTIER_ROOM_PASS_MIN_SECONDS: 6.0
 GLOBAL_FRONTIER_ROOM_PASS_MAX_SECONDS: 8.0
@@ -578,10 +591,10 @@ GLOBAL_FRONTIER_HEADING_SEMANTIC_OVERRIDE_MIN_SCORE: 0.06
 GLOBAL_FRONTIER_HEADING_SEMANTIC_OVERRIDE_MIN_MARGIN: 0.20
 # Dwell at the inside point before the U-turn so the detector sees the room
 # from a stable, inward-facing pose.  Kept below the 8-12 s auth budget.
-GLOBAL_FRONTIER_ROOM_SETTLE_SECONDS: 1.0
+GLOBAL_FRONTIER_ROOM_SETTLE_SECONDS: 0.65
 GLOBAL_FRONTIER_ROOM_SETTLE_ADAPTIVE_ENABLED: true
-GLOBAL_FRONTIER_ROOM_SETTLE_MIN_SECONDS: 0.5
-GLOBAL_FRONTIER_ROOM_SETTLE_MAX_SECONDS: 2.5
+GLOBAL_FRONTIER_ROOM_SETTLE_MIN_SECONDS: 0.2
+GLOBAL_FRONTIER_ROOM_SETTLE_MAX_SECONDS: 0.65
 GLOBAL_FRONTIER_PORTAL_AUTH_ENTRY_GOAL_MARGIN: 0.40
 GLOBAL_FRONTIER_PORTAL_AUTH_COMMIT_IN_PLACE_ENABLED: true
 GLOBAL_FRONTIER_PORTAL_AUTH_EARLY_COMMIT_MIN_SCORE: 0.16
@@ -812,7 +825,7 @@ TEB_ANGULAR_DEADBAND: 0.02
 MUX_GOVERNOR_DECEL: 0.60
 MUX_GOVERNOR_MIN_GAP: 0.30
 MUX_GOVERNOR_MAX_SPEED: 0.50
-# real_lab's 1.80 m corridors retain the 0.50 m/s cruise ceiling. Reduce speed
+# The 1.79 m and 1.80 m corridors retain the 0.50 m/s cruise ceiling. Reduce speed
 # while collecting semantic evidence and approaching a locked target; a side
 # opening beyond 2.40 m indicates a doorway/junction rather than a corridor wall.
 MUX_SUS_MAX_SPEED: 0.40
@@ -901,6 +914,13 @@ WDETECT_SMALL_OBJECT_TILE_OVERLAP: 0.20
 WDETECT_SMALL_OBJECT_CENTER_BAND_HEIGHT_RATIO: 0.72
 WDETECT_SMALL_OBJECT_CENTER_BAND_CROPS: 4
 WDETECT_SMALL_OBJECT_TILE_INTERVAL: 2.0
+
+# Three seen -> missing cycles for the same task accelerate real crop inference.
+# Keep the boost while tracking/locked; a task change or 6 s without a target
+# restores normal search. Continuous stable hits also clear a partial count.
+WDETECT_SMALL_OBJECT_FLICKER_THRESHOLD: 3
+WDETECT_SMALL_OBJECT_FLICKER_INTERVAL: 0.10
+WDETECT_SMALL_OBJECT_FLICKER_RESET_SECONDS: 6.0
 
 # Simulator-only detector evaluation. This never publishes a goal, command,
 # parameter update, or perception decision: it is consumed solely by the

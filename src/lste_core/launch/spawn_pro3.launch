@@ -1,7 +1,7 @@
 <launch>
   <arg name="robot_name" default="pro3"/>
-  <arg name="x" default="5.2"/>
-  <arg name="y" default="0.0"/>
+  <arg name="x" default="15.30"/>
+  <arg name="y" default="8.93"/>
   <arg name="z" default="0.1"/>
   <!-- +pi/2: Pro3 forward axis points along the world +Y axis. -->
   <arg name="yaw" default="0.0"/>

@@ -78,6 +78,7 @@ except ImportError:
     sys.modules["groundingdino.util.inference"] = gd_ui
 
 from lste_wedetect_det_node import WeDetectDetNode
+from utils.target_flicker_crop_schedule import TargetFlickerCropSchedule
 
 
 class _FakeModel:
@@ -106,87 +107,47 @@ class WeDetectSmallObjectBoostTest(unittest.TestCase):
         node.small_object_center_band_height_ratio = 0.72
         node.small_object_center_band_crops = 4
         node.small_object_tile_interval = 2.0
-        node.small_object_fast_tile_interval = 0.25
-        node.small_object_fast_tile_ttl = 4.0
-        node._last_tile_search_monotonic = float("-inf")
-        node._tile_fast_until_monotonic = float("-inf")
+        node.tile_search_schedule = TargetFlickerCropSchedule(node.small_object_tile_interval)
         node._last_inference_metadata = {}
         node.task_parsed = {"target_ctx": {"left": "table lamp", "right": "plant"}}
         node.current_task = None
         node.model = _FakeModel()
         return node
 
-    def test_crop_target_hit_accelerates_tile_search_then_decays(self):
+    def _frame(self, node, now, label):
+        node.model.next_tile_result = (
+            ([[0.5, 0.5, 0.1, 0.1]], [0.55], [label], 4)
+            if label else ([], [], [], 4)
+        )
+        with patch("lste_wedetect_det_node.time.monotonic", return_value=now):
+            node.infer(np.zeros((32, 32, 3), dtype=np.uint8), "yellow cup",
+                       ["chair", "table lamp", "plant"])
+        return node.inference_metadata()
+
+    def test_three_target_dropouts_accelerate_real_lab_crops_then_decay(self):
         node = self._make_node()
-        img = np.zeros((32, 32, 3), dtype=np.uint8)
-        clock = [10.0]
+        for i, t in enumerate((10.0, 12.0, 14.0), start=1):
+            hit = self._frame(node, t, "yellow cup")
+            self.assertTrue(hit["small_object_tile_search_ran"])
+            self.assertFalse(hit["small_object_tile_search_flicker_boost_active"])
+            miss = self._frame(node, t + 0.05, None)
+            self.assertEqual(miss["small_object_tile_search_flicker_count"], i)
+            self.assertEqual(miss["small_object_tile_search_flicker_boost_active"], i == 3)
+        self.assertTrue(self._frame(node, 14.12, None)["small_object_tile_search_ran"])
+        self.assertEqual(node.model.tile_calls, 4)
+        expired = self._frame(node, 20.1, None)
+        self.assertFalse(expired["small_object_tile_search_flicker_boost_active"])
+        self.assertEqual(expired["small_object_tile_search_effective_interval_seconds"], 2.0)
 
-        def fake_monotonic():
-            return clock[0]
-
-        with patch("lste_wedetect_det_node.time.monotonic", side_effect=fake_monotonic), patch("lste_wedetect_det_node.rospy.loginfo_throttle"):
-            # 1) First crop search detects one target -> activates fast mode.
-            node.model.next_tile_result = ([[0.5, 0.5, 0.1, 0.1]], [0.55], ["yellow cup"], 4)
-            node.infer(img, "yellow cup", ["desk", "chair"])
-            self.assertEqual(node.model.tile_calls, 1)
-            self.assertTrue(node.inference_metadata()["small_object_tile_search_fast_mode"])
-
-            # 2) At +0.15s (< 0.25s fast interval): skipped, still in fast mode.
-            clock[0] = 10.15
-            node.infer(img, "yellow cup", ["desk", "chair"])
-            self.assertEqual(node.model.tile_calls, 1)
-            self.assertAlmostEqual(
-                node.inference_metadata()["small_object_tile_search_interval_seconds"], 0.25
-            )
-
-            # 3) At +0.30s (>= 0.25s fast interval, < 2.0s normal): crop search runs!
-            clock[0] = 10.30
-            node.model.next_tile_result = ([], [], [], 4)
-            node.infer(img, "yellow cup", ["desk", "chair"])
-            self.assertEqual(node.model.tile_calls, 2)
-            self.assertTrue(node.inference_metadata()["small_object_tile_search_fast_mode"])
-
-            # 4) After fast TTL expires (10.0 + 4.0 = 14.0): reverts to 2.0s normal interval.
-            clock[0] = 14.10
-            node.infer(img, "yellow cup", ["desk", "chair"])
-            self.assertEqual(node.model.tile_calls, 3)
-            self.assertFalse(node.inference_metadata()["small_object_tile_search_fast_mode"])
-
-            clock[0] = 14.50
-            node.infer(img, "yellow cup", ["desk", "chair"])
-            self.assertEqual(node.model.tile_calls, 3)
-            self.assertAlmostEqual(
-                node.inference_metadata()["small_object_tile_search_interval_seconds"], 2.0
-            )
-
-
-    def test_crop_ctx_hit_also_accelerates_tile_search(self):
+    def test_lab_context_alone_never_counts_as_a_target_dropout(self):
         node = self._make_node()
-        img = np.zeros((32, 32, 3), dtype=np.uint8)
-        clock = [20.0]
-
-        def fake_monotonic():
-            return clock[0]
-
-        with patch("lste_wedetect_det_node.time.monotonic", side_effect=fake_monotonic), patch("lste_wedetect_det_node.rospy.loginfo_throttle"):
-            # Unrelated env object does not trigger fast mode.
-            node.model.next_tile_result = ([[0.2, 0.5, 0.2, 0.2]], [0.60], ["chair"], 4)
-            node.infer(img, "yellow cup", ["chair", "table lamp", "plant"])
-            self.assertFalse(node.inference_metadata()["small_object_tile_search_fast_mode"])
-            self.assertEqual(node.inference_metadata()["small_object_tile_search_ctx_candidates"], 0)
-
-            # Next normal interval (+2.0s): ctx object ("table lamp") triggers fast mode!
-            clock[0] = 22.0
-            node.model.next_tile_result = ([[0.3, 0.5, 0.1, 0.2]], [0.75], ["table lamp"], 4)
-            node.infer(img, "yellow cup", ["chair", "table lamp", "plant"])
-            self.assertTrue(node.inference_metadata()["small_object_tile_search_fast_mode"])
-            self.assertEqual(node.inference_metadata()["small_object_tile_search_ctx_candidates"], 1)
-
-            # Next call after 0.30s (< 2.0s normal, >= 0.25s fast) runs crop search!
-            clock[0] = 22.30
-            node.model.next_tile_result = ([], [], [], 4)
-            node.infer(img, "yellow cup", ["chair", "table lamp", "plant"])
-            self.assertEqual(node.model.tile_calls, 3)
+        for t in (10.0, 12.0, 14.0, 16.0):
+            self._frame(node, t, "table lamp")
+            meta = self._frame(node, t + 0.25, None)
+            self.assertFalse(meta["small_object_tile_search_ran"])
+            self.assertFalse(meta["small_object_tile_search_flicker_boost_active"])
+            self.assertEqual(meta["small_object_tile_search_flicker_count"], 0)
+        self.assertEqual(node.model.tile_calls, 4)
 
 
 if __name__ == "__main__":

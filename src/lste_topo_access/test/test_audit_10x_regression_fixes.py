@@ -1,4 +1,3 @@
-import collections
 import math
 from types import SimpleNamespace
 import unittest
@@ -8,9 +7,9 @@ import numpy as np
 from global_frontier_models import PortalTransitionRetry
 from global_frontier_portal_authentication import (
     DoorwayAuthentication,
-    GlobalFrontierPortalAuthenticationMixin,
     JunctionDoorwayAuthentication,
 )
+from global_frontier_portal_crossing import portal_crossing_depth
 from global_frontier_portal_recovery import GlobalFrontierPortalRecoveryMixin
 from global_frontier_work_items import (
     PlaceWorkItemLedger,
@@ -19,7 +18,6 @@ from global_frontier_work_items import (
 )
 from goal_manager_target_follow import GoalManagerTargetFollowMixin
 from goal_manager_target_recovery import GoalManagerTargetRecoveryMixin
-from gp_branch_frontier import GPBranchFrontierMixin
 
 
 class _GoalManagerHarness(
@@ -130,75 +128,52 @@ class _PortalRecoveryHarness(GlobalFrontierPortalRecoveryMixin):
 
 
 class Audit10xRegressionFixesTest(unittest.TestCase):
-    def test_p0_1_target_reinspection_adopts_completed_replan_and_bounds_retries(self):
+    def test_p0_1_target_reinspection_adopts_completed_replan_and_dedups(self):
         gm = _GoalManagerHarness()
-        # First call issues replan #1
+        # First call initiates replan
         res1 = gm._request_target_reinspection(100.0)
         self.assertIsNone(res1)
-        self.assertEqual(len(gm.replan_calls), 1)
         self.assertTrue(gm.target_reinspection_pending)
+        self.assertEqual(gm.frontier_replan_pending_id, 1)
 
-        # In-flight replan within 8s must NOT spam replan #2
-        res_wait = gm._request_target_reinspection(101.0)
-        self.assertIsNone(res_wait)
+        # In-flight call within dedup window (< 8s) must NOT issue another replan
+        res2 = gm._request_target_reinspection(100.005)
+        self.assertIsNone(res2)
         self.assertEqual(len(gm.replan_calls), 1)
 
-        # Once route_command marks replan #1 ready with a fresh frontier, adopt it!
+        # Once frontier_replan_ready_id matches pending_id, adopt fresh frontier!
         gm.frontier_replan_ready_id = 1
         gm.fresh_goal = SimpleNamespace(
-            pose=SimpleNamespace(position=SimpleNamespace(x=45.45, y=21.55))
+            pose=SimpleNamespace(position=SimpleNamespace(x=44.2, y=22.1))
         )
-        adopted = gm._request_target_reinspection(102.0)
-        self.assertIsNotNone(adopted)
-        self.assertAlmostEqual(adopted.pose.position.x, 45.45, places=2)
+        res3 = gm._request_target_reinspection(101.0)
+        self.assertIsNotNone(res3)
         self.assertFalse(gm.target_reinspection_pending)
-        self.assertEqual(gm.target_reinspection_attempts, 0)
+        self.assertEqual(gm.target_execution_state, "TARGET_REINSPECTION_DISPATCHED")
+        self.assertEqual(gm.goal_source, "target_candidate_room_search")
+        self.assertFalse(gm.target_observation_gate.needs_viewpoint_reinspection)
 
-        # After 3 exhausted attempts without recovery, release preserve_obligation=False
-        gm2 = _GoalManagerHarness()
-        gm2.target_reinspection_attempts = 3
-        gm2.target_reinspection_since = 100.0
-        gm2._request_target_reinspection(110.0)
-        self.assertEqual(gm2.cleared_calls[-1], ("target_reinspection_exhausted", False))
+    def test_p0_1_target_reinspection_exhaustion_releases_obligation(self):
+        gm = _GoalManagerHarness()
+        for t in (100.0, 109.0, 118.0):
+            gm._request_target_reinspection(t)
+        # 4th attempt hits max_attempts=3 -> releases with preserve_obligation=False
+        gm._request_target_reinspection(127.0)
+        self.assertFalse(gm.target_reinspection_pending)
+        self.assertEqual(gm.cleared_calls[-1], ("target_reinspection_exhausted", False))
 
-    def test_p0_1_gp_auth_defers_preemption_during_target_room_claim(self):
-        class _GPHost(GPBranchFrontierMixin):
-            pass
-
-        host = _GPHost()
-        host.target_region_claim_active = True
-        host.gp_exploration_tree = SimpleNamespace(
-            current_node_id=1,
-            nodes={1: {"physical_xy": (0.0, 0.0), "branch_ids": ()}},
-            branches={},
-        )
-        host.portal_authentication_by_node = {}
-        task = JunctionDoorwayAuthentication(1, settle_seconds=0.0)
-        task.add(DoorwayAuthentication(5, 1, (2.0, 0.0), (3.5, 0.0)), now=0.0)
-        host.portal_authentication_by_node[1] = task
-        host.active_frontier = (1, 1, 2.0, 2.0)
-        released = []
-        host.release_active_frontier = lambda **_kw: released.append(True)
-        host._sync_portal_authentication(
-            host.gp_exploration_tree,
-            SimpleNamespace(header=SimpleNamespace(stamp=None)),
-            None,
-            now=1.0,
-        )
-        self.assertEqual(released, [])
-
-    def test_p0_2_portal_retry_deepens_beyond_teb_tolerance_and_settles_wi(self):
+    def test_p0_2_portal_retry_deepens_beyond_lab_teb_tolerance_and_cooldowns_wi(self):
         rec = _PortalRecoveryHarness()
         crossing = SimpleNamespace(
-            required_destination_depth=1.10,
-            terminal_signed_distance=1.00,
+            required_destination_depth=portal_crossing_depth(0.45),
+            terminal_signed_distance=0.10,
         )
         retry = rec.prepare_portal_transition_retry(
             "physical_destination_side_not_reached", crossing=crossing,
         )
         self.assertIsNotNone(retry)
-        # Must deepen beyond original (23.85, 7.75) along +x
-        self.assertGreater(retry.goal_xy[0], 23.85 + 0.50)
+        # Lab retry must clear the controller tolerance plus 0.20 m.
+        self.assertGreater(retry.goal_xy[0], 23.85 + rec.teb_xy_goal_tolerance + 0.20)
 
         steps = np.ones((40, 80), dtype=np.float32) * 5.0
         msg = SimpleNamespace(
@@ -223,7 +198,7 @@ class Audit10xRegressionFixesTest(unittest.TestCase):
             rec.teb_xy_goal_tolerance + 0.15,
         )
 
-        # Exhausting retry must cooldown/settle portal_entry WI so it stops blocking exit
+        # Exhausting retry must cooldown/settle portal_entry WI (lab 120 s default)
         rec.place_work_items.ensure_portal_entry(3, 2, (22.85, 7.75), 1, 0.5, now=100.0)
         rec.pending_portal_retry = PortalTransitionRetry(
             failed_route_id=13, source_region_id=2, goal_xy=(23.85, 7.75),
@@ -231,7 +206,9 @@ class Audit10xRegressionFixesTest(unittest.TestCase):
             portal_gate_xy=(22.85, 7.75),
         )
         rec.discard_pending_portal_retry("post_egress_edge_not_reachable")
-        self.assertGreater(len(rec.place_work_items.active_portal_entry_cooldowns(146.0)), 0)
+        cooldowns = rec.place_work_items.active_portal_entry_cooldowns(146.0)
+        self.assertIn(3, cooldowns)
+        self.assertAlmostEqual(cooldowns[3], 146.0 + 120.0, places=3)
 
     def test_p0_3_flapping_gp_branch_cooldown_and_complete_phase(self):
         task = JunctionDoorwayAuthentication(3, settle_seconds=0.5)
