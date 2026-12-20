@@ -611,7 +611,7 @@ def main():
         state = json.loads(state_path.read_text()) if state_path.exists() else {
             "created_at": dt.datetime.now().isoformat(), "attempts": [],
             "world": str(args.world), "task_id": values["TASK_ID"],
-            "git_revision": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=str(WS), text=True).strip(),
+            "git_revision": (subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(WS), capture_output=True, text=True).stdout.strip() or "benchmark/no-semantic-bfs"),
             "stall_seconds": args.stall_seconds, "radius_m": args.radius,
             "max_total_seconds": args.max_total_seconds, "status": "running",
         }
