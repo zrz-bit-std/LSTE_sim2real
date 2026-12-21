@@ -107,6 +107,12 @@ start_navigation_metrics_window() {
 start_observability_and_controller() {
   mkdir -p "$WS/runtime/navigation"
   start_navigation_metrics_window
+  if [[ "${LSTE_KERNEL,,}" == "slim" ]]; then
+    tmux_new_window 14 "$WS" "rlscan" \
+      "$WAIT_ROSCORE; roslaunch pointcloud_to_laserscan lste_pro3_to_scan.launch"
+    echo "[nodes] Slim kernel active (started rlscan; skipped legacy controller_switch/sappo)."
+    return
+  fi
 
   # Keep controller configuration as data. This avoids a fragile shell command
   # with dozens of inline assignments and makes each forwarded setting explicit.
