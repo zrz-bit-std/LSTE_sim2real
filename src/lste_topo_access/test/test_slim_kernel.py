@@ -22,6 +22,7 @@ from slim.slim_geometry import (
     MapGrid,
     RayObservation,
     estimate_target_point,
+    optical_heading,
     project_pixel_to_world_ray,
     rot_matrix_from_quat,
 )
@@ -81,6 +82,14 @@ class TestSlimGeometryAndParallax(unittest.TestCase):
         self.assertIsNotNone(est)
         self.assertLess(math.hypot(est.point_xy[0] - target[0], est.point_xy[1] - target[1]), 0.02)
         self.assertGreaterEqual(est.baseline_m, 0.79)
+
+    def test_optical_bearing_uses_view_axis(self):
+        # base_footprint <- kinect_rgb_optical_frame, and the same mount after a turn.
+        q = (-0.49999984, 0.49960184, -0.49999984, 0.50039816)
+        self.assertAlmostEqual(optical_heading(*q), 0.00079633, places=5)
+        self.assertAlmostEqual(optical_heading(0., 2 ** -0.5, 0., 2 ** -0.5), 0.)
+        self.assertAlmostEqual(optical_heading(-2 ** -0.5, 0., 0., 2 ** -0.5), math.pi / 2)
+        self.assertIsNone(optical_heading(0., 0., 0., 1.))
 
     def test_pixel_projection_identity(self):
         rot = rot_matrix_from_quat(0.0, 0.0, 0.0, 1.0)
@@ -167,6 +176,15 @@ class TestGPAndStreamingTopology(unittest.TestCase):
 
 
 class TestTargetTrackerAndSafetyMux(unittest.TestCase):
+    def test_arbitration_event_wire_format(self):
+        tracker = TargetTracker(SlimConfig())
+        tracker.track_id = 7
+        tracker._emit_a6("target_semantic_locked", 3.5)
+        record = tracker.pending_events.pop()
+        self.assertEqual(record["event"], "target_semantic_locked")
+        self.assertEqual(record["target_track_id"], 7)
+        self.assertNotIn("goal_event", record)  # added by the metrics callback
+
     def test_false_positive_071312_rejected_and_suppressed(self):
         cfg = SlimConfig()
         tracker = TargetTracker(cfg)
@@ -183,6 +201,9 @@ class TestTargetTrackerAndSafetyMux(unittest.TestCase):
                 robot_map_xy=(0.0, 0.0), robot_map_yaw=0.0,
             )
         self.assertFalse(tracker.is_done())
+
+        self.assertEqual(tracker.pending_events[0]["event"], "target_semantic_detected")
+        self.assertEqual(tracker.pending_events[0]["score"], 0.50)
 
         # Now provide valid parallax -> locates target -> arrive & see 4 empty frames -> false positive suppressed.
         target = (3.0, 1.0)
@@ -254,6 +275,23 @@ class TestTargetTrackerAndSafetyMux(unittest.TestCase):
         intent_done = MotionIntent(seq_id=3, phase="DONE", task_done=True)
         lin, ang, reason = mux.filter_velocity(0.40, 0.50, intent_done, fwd_clearance_m=5.0, all_clearance_m=5.0, now=7.0)
         self.assertEqual((lin, ang, reason), (0.0, 0.0, "task_done"))
+
+    def test_expired_track_cannot_reissue_observation_goal(self):
+        sent = []
+        exe = SlimExecutionController(SlimConfig(), lambda seq, cand, epoch: sent.append(seq))
+        for kind, next_id in [("target_parallax", None), ("target_approach", 8)]:
+            candidate = ActionCandidate(1, kind, (1., 1.), 0., 1., 0., 1., track_id=7)
+            exe.dispatch(candidate, (0., 0.), 0., 1, 1.)
+            self.assertFalse(exe.release_stale_target(7))
+            self.assertTrue(exe.release_stale_target(next_id))
+            self.assertEqual(exe.tick_watchdog((0., 0.), 0., 1, 25.), "ok")
+            self.assertIsNone(exe.active)
+        self.assertEqual(len(sent), 2)
+        self.assertFalse(exe.blocked_zones)
+        explore = ActionCandidate(2, "local_frontier", (3., 0.), 0., 3., 0., 1.)
+        exe.dispatch(explore, (0., 0.), 0., 1, 30.)
+        self.assertFalse(exe.release_stale_target(None))
+        self.assertIs(exe.active.candidate, explore)
 
     def test_single_watchdog_recovery_then_block(self):
         cfg = SlimConfig()
@@ -344,6 +382,62 @@ class TestTargetTrackerAndSafetyMux(unittest.TestCase):
         goals = tr.propose_goals(grid, (3.0, 6.0), 0.0)
         self.assertTrue(len(goals) >= 1)
         self.assertGreater(goals[0].goal_xy[0], 3.7)
+
+
+    def test_round1_sim2real_recess_hysteresis_and_pedestal_los(self):
+        # 1) Shallow wall recess must not project portal goal across occupied back wall into exterior unknown space.
+        arr = np.full((80, 80), -1, dtype=np.int8)
+        arr[30:50, 10:70] = 0  # south corridor y=3.0..5.0
+        arr[20:30, 35:50] = 0  # shallow 1.0m recess y=2.0..3.0
+        arr[19, 34:51] = 100   # solid back wall at y=1.95
+        arr[20:30, 34] = 100
+        arr[20:30, 50] = 100
+        grid = MapGrid(arr, 0.10, 0.0, 0.0)
+        cfg = SlimConfig()
+        topo = TopoGraph(cfg)
+        from slim.slim_gp_portals import PortalGeometry
+        from slim.slim_topo_graph import PortalEdge
+        topo.update(grid, (4.2, 3.8), -math.pi / 2.0, [], now=1.0)
+        recess_portal = PortalEdge(
+            portal_id=99, src_place_id=1, dst_place_id=None,
+            geom=PortalGeometry((4.2, 2.35), (3.5, 2.35), (4.9, 2.35), (0.0, -1.0), 1.4, -math.pi / 2.0),
+        )
+        topo.portals[99] = recess_portal
+        sched = SlimScheduler(cfg)
+        self.assertIsNone(sched._score_portal_candidate(3, grid, topo, recess_portal, (4.2, 3.8), -math.pi / 2.0, [], now=1.0))
+
+        # 2) Slow 0.08m/tick crossing & reverse backtrack must trigger Schmitt-trigger hysteresis reliably.
+        grid2 = _make_corridor_with_side_room()
+        topo2 = TopoGraph(cfg)
+        from slim.slim_gp_portals import DirectionProposal
+        topo2.update(grid2, (5.7, 5.2), math.pi / 2.0, [DirectionProposal(math.pi / 2.0, 0.5, 3.5, 0.1, 8)], now=1.0)
+        self.assertEqual(len(topo2.portals), 1)
+        p_edge = next(iter(topo2.portals.values()))
+        cy = p_edge.geom.center_xy[1]
+        for k, dy in enumerate([-0.40, -0.30, -0.20, -0.10, 0.00, 0.10, 0.18, 0.26]):
+            topo2.update(grid2, (p_edge.geom.center_xy[0], cy + dy), math.pi / 2.0, [], now=2.0 + k * 0.2)
+        self.assertNotEqual(topo2.current_place_id, 1)
+        for k, dy in enumerate([0.18, 0.08, -0.04, -0.14, -0.24, -0.32, -0.38]):
+            topo2.update(grid2, (p_edge.geom.center_xy[0], cy + dy), -math.pi / 2.0, [], now=5.0 + k * 0.2)
+        self.assertEqual(topo2.current_place_id, 1)
+
+        # 3) Pedestal occupied target cell must still allow unobstructed 1.3m ring viewpoints via end_margin_m.
+        arr3 = np.zeros((60, 60), dtype=np.int8)
+        arr3[30, 30] = 100  # e3_cup_pedestal cell itself occupied
+        grid3 = MapGrid(arr3, 0.10, 0.0, 0.0)
+        tr = TargetTracker(cfg)
+        tr.state = TargetTracker.STATE_LOCATED
+        tr.estimate_map_xy = (3.05, 3.05)
+        tr.last_box_max_dim = 0.04
+        props = tr.propose_goals(grid3, (1.2, 3.05), 0.0)
+        self.assertGreaterEqual(len(props), 1)
+
+        # 4) Self hot-handoff (<0.50m goal delta) must be rejected.
+        exe = SlimExecutionController(cfg, dispatch_fn=lambda *_: None)
+        c1 = ActionCandidate(3, "dfs_backtrack", (2.0, 2.0), 0.0, 1.0, 0.0, 0.5)
+        c2 = ActionCandidate(3, "dfs_backtrack", (2.05, 2.02), 0.0, 1.0, 0.0, 0.5)
+        exe.dispatch(c1, (1.3, 2.0), 0.0, map_epoch=1, now=1.0)
+        self.assertFalse(exe.can_hot_handoff(grid3, (1.3, 2.0), 0.0, c2))
 
 
 if __name__ == "__main__":

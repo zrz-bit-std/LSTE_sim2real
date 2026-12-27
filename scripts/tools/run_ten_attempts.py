@@ -230,7 +230,7 @@ def run_attempt(campaign, number, args, config):
             for _ in range(120):
                 probe = subprocess.run(
                     ["bash", "-lc",
-                     "source scripts/config/pipeline_env.sh; rosnode list 2>/dev/null | grep -qx /lste_state_node"],
+                     "source scripts/config/pipeline_env.sh; rosnode list 2>/dev/null | grep -qEx '/(lste_state_node|lste_slim_navigator)'"],
                     cwd=str(WS), env=environment, capture_output=True, timeout=15)
                 if probe.returncode == 0:
                     break

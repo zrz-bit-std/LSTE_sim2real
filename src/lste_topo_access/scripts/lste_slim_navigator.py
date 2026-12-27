@@ -38,6 +38,7 @@ from slim.slim_execution import SlimExecutionController
 from slim.slim_geometry import (
     MapGrid,
     angle_delta,
+    optical_heading,
     project_pixel_to_world_ray,
     quat_from_yaw,
     rot_matrix_from_quat,
@@ -162,13 +163,15 @@ class SlimNavigatorNode:
 
     # --- TF & move_base Helpers ---
 
-    def _lookup_pose(self, target_frame: str, source_frame: str, stamp=None) -> Optional[Tuple[float, float, float]]:
+    def _lookup_pose(self, target_frame: str, source_frame: str, stamp=None, *, optical=False) -> Optional[Tuple[float, float, float]]:
         try:
             ts = stamp if stamp is not None else rospy.Time(0)
             tf = self.tf_buffer.lookup_transform(target_frame, source_frame, ts, rospy.Duration(0.03))
             tr = tf.transform.translation
             rt = tf.transform.rotation
-            return float(tr.x), float(tr.y), yaw_from_quat(rt.x, rt.y, rt.z, rt.w)
+            heading = optical_heading if optical else yaw_from_quat
+            yaw = heading(rt.x, rt.y, rt.z, rt.w)
+            return None if yaw is None else (float(tr.x), float(tr.y), yaw)
         except Exception:
             return None
 
@@ -272,7 +275,7 @@ class SlimNavigatorNode:
         cmd.graph_transaction_id = int(seq_id)
         cmd.action_generation = int(seq_id)
         cmd.map_epoch = int(map_epoch)
-        cmd.lifecycle_transaction_id = f"slim_{seq_id}"
+        cmd.lifecycle_transaction_id = str(int(seq_id))
         cmd.route_kind = cand.kind
         cmd.mission_route_kind = cand.kind
         cmd.graph_action = cand.kind
@@ -319,7 +322,7 @@ class SlimNavigatorNode:
                 robot_map_yaw=ryaw,
                 scan_range_at_bearing=lambda b: self._scan_range_at_bearing_map(scan, b),
             )
-            cam_pose = self._lookup_pose("map", self.camera_frame or "base_footprint")
+            cam_pose = self._lookup_pose("map", self.camera_frame, optical=True) if self.camera_frame else None
             cam_yaw = cam_pose[2] if cam_pose is not None else ryaw
             self.topo.ingest_env_detections([d.label for d in e_dets], (rx, ry), cam_yaw)
             # Project high-confidence env objects onto 2D map semantic landmark field.
@@ -342,6 +345,7 @@ class SlimNavigatorNode:
         # Drain A6 sidecar events to /lste/goal_arbitration.
         while self.tracker.pending_events:
             ev = self.tracker.pending_events.pop(0)
+            ev["task_id"] = self.task_id or self.cfg.task_id
             self.pub_goal_arb.publish(String(data=json.dumps(ev)))
 
         # 2. Immediate stop on confirmed task completion.
@@ -352,7 +356,7 @@ class SlimNavigatorNode:
                 self._publish_referee_scores_and_state(now)
                 self.move_base_client.cancel_all_goals()
                 rospy.loginfo("lste_slim_navigator: TARGET CONFIRMED -> task_done=true")
-            self._publish_motion_intent(rx, ry, ryaw, done=True)
+            self._publish_motion_intent(rx, ry, ryaw, now, done=True)
             return
 
         # 3. Periodic GP + Streaming Place-Portal topology refresh (~5 Hz).
@@ -368,8 +372,20 @@ class SlimNavigatorNode:
                     min_width=self.cfg.portal_width_min_m,
                 )
             self.topo.update(grid, (rx, ry), ryaw, gp_props, now)
+            if self.executor.active is not None and self.executor.active.candidate.tier > 1:
+                act_c = self.executor.active.candidate
+                ev = self.validator.evaluate(grid, (rx, ry), act_c.goal_xy, self.cfg.robot_radius, now)
+                if ev is None or ev[0] > max(act_c.path_length_m * 2.2 + 4.0, 32.0):
+                    self.executor.block_point(act_c.goal_xy, now, ttl=45.0)
+                    self.executor.clear_active()
+                    self.scheduler.clear_prefetch()
 
         # 4. Watchdog, B1/B2 Rolling Prefetch, Hot-Handoff, and Tier 1-3 Dispatch.
+        # A retired hypothesis must not retain or reissue its old observation goal.
+        active_track = self.tracker.track_id if self.tracker.is_active() else None
+        if self.executor.release_stale_target(active_track):
+            self.move_base_client.cancel_goal()
+            self.scheduler.clear_prefetch()
         self.executor.prune_blocked(now)
         wd_status = self.executor.tick_watchdog(
             (rx, ry), ryaw, grid.epoch, now, in_terminal_observe=self.tracker.reobserving
@@ -382,7 +398,7 @@ class SlimNavigatorNode:
             self.scheduler.clear_prefetch()
 
         # Tier 1 preemption when target is located OR repeatedly/strongly sighted during exploration.
-        wants_target_preempt = (
+        wants_target_preempt = active_track is not None and (
             self.tracker.estimate_map_xy is not None
             or self.tracker.sight_hits >= 2
             or self.tracker.last_score >= 0.35
@@ -432,6 +448,8 @@ class SlimNavigatorNode:
                 else:
                     if self.executor.active.candidate.kind == "portal_expand":
                         self.topo.mark_portal_arrived(self.executor.active.candidate.portal_id, (rx, ry), now)
+                    elif self.executor.active.candidate.kind == "dfs_backtrack":
+                        self.topo.mark_backtrack_arrived(self.executor.active.candidate.place_id)
                     self.executor.clear_active()
 
         # Dispatch next action immediately when idle.
@@ -454,7 +472,7 @@ class SlimNavigatorNode:
         if (now - self._last_score_pub) >= 1.5:
             self._publish_referee_scores_and_state(now)
 
-        self._publish_motion_intent(rx, ry, ryaw, done=False)
+        self._publish_motion_intent(rx, ry, ryaw, now, done=False)
 
     def _publish_referee_scores_and_state(self, now: float) -> None:
         self._last_score_pub = now
@@ -476,7 +494,7 @@ class SlimNavigatorNode:
         st.subtype = "A" if st.state >= 1 else ""
         self.pub_state.publish(st)
 
-    def _publish_motion_intent(self, rx: float, ry: float, ryaw: float, done: bool) -> None:
+    def _publish_motion_intent(self, rx: float, ry: float, ryaw: float, now: float, done: bool) -> None:
         phase = "DONE" if done else self.executor.motion_phase(self.tracker.reobserving)
         init_yaw = ryaw
         seq_id = 0
@@ -485,8 +503,10 @@ class SlimNavigatorNode:
             if tb is not None:
                 init_yaw = tb
         elif self.executor.active is not None:
-            init_yaw = self.executor.active.candidate.initial_heading_rad
-            seq_id = self.executor.active.seq_id
+            act = self.executor.active
+            seq_id = act.seq_id
+            if act.recovery_count == 0 and (now - act.started_at) <= 3.5:
+                init_yaw = act.candidate.initial_heading_rad
         # B5 visibility-aware speed scaling: gently slow down while sighting small unlocated targets.
         speed_scale = 0.72 if (self.tracker.state == TargetTracker.STATE_SIGHTED) else 1.0
         payload = {

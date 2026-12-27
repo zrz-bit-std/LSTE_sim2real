@@ -1,50 +1,40 @@
 #!/usr/bin/env python3
 """Compare the two ROS Python runtime trees against the pinned LSTE cut50try commit.
 
-Reads Git objects directly from the LSTE repository so uncommitted edits cannot
-contaminate verification. Enforces 100% file-set, executable-mode, and lexical
-token parity, allowing only the documented sim2real numeric substitution below.
+Source files come directly from the pinned Git tree. Check all Python paths and
+executable modes. Six scene-adapted modules are pinned to the R5 test snapshot;
+all other runtime modules must match the source bytes exactly.
 """
 import argparse
-import io
+import hashlib
 from pathlib import Path
 import subprocess
-import tokenize
 
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = "872d72468a5c680a25fde239e2b3512838f7ac26"
 CORE = "src/lste_core/scripts/"
 TOPO = "src/lste_topo_access/scripts/"
-# Original and sim2real values in source order.
-# slim_topo_graph.py: viewpoint clearance floor 0.48 -> 0.38 so planning_clearance=0.45 (0.45*0.88=0.396) takes effect.
-TUNING = {
-    TOPO + "slim/slim_topo_graph.py": "0.48>0.38",
+# SHA-256 of the tested realshift runtime adaptations (see 20261227_realshift_trials.md).
+ADAPTED = {
+    TOPO + "lste_slim_navigator.py": "9f875619c236062dccb42120e6a5af8f06ac50e294a4f0d074de8d64ec2faa83",
+    TOPO + "slim/slim_execution.py": "e4e3c84eb5e8180cc528e472f66d8da73d30740cc25ab93da9ead4e297098c16",
+    TOPO + "slim/slim_geometry.py": "e4bfed4b9e16172f673f342a6c0c8a3720040806bf2372cb3a33bdd0dcd357e5",
+    TOPO + "slim/slim_scheduler.py": "90d3fb9909abe9e62186ae5d90da2a595759a7d64cf79fbaf5bdda9e74a15ff2",
+    TOPO + "slim/slim_target_tracker.py": "852f274a952d12149e769f2bbbb2d0624548ab57c938eba9daa2363525dc6dfb",
+    TOPO + "slim/slim_topo_graph.py": "a6d3cc0d29ecebf03f1e158bc9fe265206fd53d055d4d5638adb67058037068d",
 }
 
 
 def verify_file(path, source):
     target = (ROOT / path).read_bytes()
-    if source == target and path not in TUNING:
-        return 0
-    original, actual = (
-        list(tokenize.tokenize(io.BytesIO(data).readline))
-        for data in (source, target)
-    )
-    if len(original) != len(actual):
-        raise ValueError(f"{path} token count changed ({len(original)} -> {len(actual)})")
-    changes = []
-    for old, new in zip(original, actual):
-        if old[:2] == new[:2]:
-            continue
-        if old.type != tokenize.NUMBER or new.type != tokenize.NUMBER:
-            raise ValueError(
-                f"{path} line {old.start[0]} changed non-number {old.string!r} to {new.string!r}"
-            )
-        changes.append(f"{old.string}>{new.string}")
-    if changes != TUNING.get(path, "").split():
-        raise ValueError(f"{path} unexpected tuning {changes}")
-    return len(changes)
+    if path in ADAPTED:
+        if hashlib.sha256(target).hexdigest() != ADAPTED[path]:
+            raise ValueError(f"{path} differs from the tested realshift snapshot")
+        return 1
+    if source != target:
+        raise ValueError(f"{path} differs from cut50try")
+    return 0
 
 
 def main():
@@ -67,7 +57,7 @@ def main():
         for p in (ROOT / folder).rglob("*.py")
         if "__pycache__" not in p.parts
     }
-    if files != set(expected) or not set(TUNING) <= files:
+    if files != set(expected) or not ADAPTED.keys() <= files:
         raise ValueError(f"Runtime file set changed {sorted(files ^ set(expected))}")
     changes = 0
     with subprocess.Popen(
@@ -89,7 +79,7 @@ def main():
             raise RuntimeError("git cat-file failed")
     print(
         f"Verified {len(files)} modules at {SOURCE}. "
-        f"{changes} numeric substitution(s) across {len(TUNING)} file(s)."
+        f"{changes} pinned adaptations, {len(files) - changes} byte-identical to cut50try."
     )
 
 

@@ -184,7 +184,8 @@ class TargetTracker:
 
     def _emit_a6(self, event_name: str, now: float, extra: Optional[Dict[str, object]] = None) -> None:
         payload: Dict[str, object] = {
-            "goal_event": event_name,
+            "event": event_name,
+            "target_track_id": self.track_id,
             "ros_time": round(now, 3),
             "track_id": self.track_id,
             "state": self.state,
@@ -264,6 +265,8 @@ class TargetTracker:
         if self.state == self.STATE_IDLE and self._ray_hits_suppressed(origin_m, dir_m, now):
             return
 
+        # The first event for a new track must carry the current frame's score.
+        self.last_score = float(best_det.score)
         # Start a new hypothesis if idle or bearing jumped > 55 deg without spatial consistency.
         if self.state == self.STATE_IDLE:
             self.track_id += 1
@@ -285,7 +288,6 @@ class TargetTracker:
         self.last_bearing_map = bearing_m
         self.last_box_cx = float(best_det.cx)
         self.last_box_max_dim = max(float(best_det.w), float(best_det.h))
-        self.last_score = float(best_det.score)
         if self.last_score > self.peak_score:
             self.peak_score = self.last_score
         self.last_seen_time = now
@@ -476,7 +478,7 @@ class TargetTracker:
                         continue
                     if grid.clearance_at_xy(gx, gy) < self.cfg.robot_radius + 0.14:
                         continue
-                    if not grid.line_of_sight_clear((gx, gy), (tx, ty), allow_unknown=True):
+                    if not grid.line_of_sight_clear((gx, gy), (tx, ty), allow_unknown=True, end_margin_m=0.16):
                         continue
                     gyaw = math.atan2(ty - gy, tx - gx)
                     dist = math.hypot(gx - robot_xy[0], gy - robot_xy[1])

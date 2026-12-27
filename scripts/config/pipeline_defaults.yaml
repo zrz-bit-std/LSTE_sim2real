@@ -914,7 +914,7 @@ WDETECT_SMALL_OBJECT_TILE_GRID: 2
 WDETECT_SMALL_OBJECT_TILE_OVERLAP: 0.20
 WDETECT_SMALL_OBJECT_CENTER_BAND_HEIGHT_RATIO: 0.72
 WDETECT_SMALL_OBJECT_CENTER_BAND_CROPS: 4
-WDETECT_SMALL_OBJECT_TILE_INTERVAL: 2.0
+WDETECT_SMALL_OBJECT_TILE_INTERVAL: 0.40
 
 # Three seen -> missing cycles for the same task accelerate real crop inference.
 # Keep the boost while tracking/locked; a task change or 6 s without a target

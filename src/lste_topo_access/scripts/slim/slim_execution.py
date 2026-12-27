@@ -80,6 +80,15 @@ class SlimExecutionController:
     def clear_active(self) -> None:
         self.active = None
 
+    def release_stale_target(self, track_id: Optional[int]) -> bool:
+        """A target action belongs only to the track that generated it."""
+        if self.active is None or self.active.candidate.tier != 1:
+            return False
+        if self.active.candidate.track_id == track_id:
+            return False
+        self.clear_active()
+        return True
+
     def remaining_distance(self, robot_xy: Tuple[float, float]) -> float:
         if self.active is None:
             return 0.0
@@ -104,6 +113,11 @@ class SlimExecutionController:
         if self.active is None or successor is None:
             return False
         if self.active.candidate.tier == 1:
+            return False
+        if math.hypot(
+            successor.goal_xy[0] - self.active.candidate.goal_xy[0],
+            successor.goal_xy[1] - self.active.candidate.goal_xy[1],
+        ) < 0.50:
             return False
         rem = self.remaining_distance(robot_xy)
         # Trigger slightly outside xy_goal_tolerance (0.50m) so TEB never stops at terminal_hold.

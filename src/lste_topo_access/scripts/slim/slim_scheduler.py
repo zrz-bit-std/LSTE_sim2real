@@ -70,12 +70,20 @@ class BoundedNavfnValidator:
         now: float,
     ) -> Optional[Tuple[float, float]]:
         """Return (path_length_m, initial_heading_rad) or None if unreachable."""
+        euclid = math.hypot(goal_xy[0] - start_xy[0], goal_xy[1] - start_xy[1])
         key = self._key(start_xy, goal_xy)
         with self._lock:
             hit = self._cache.get(key)
             if hit is not None and (now - hit[0]) <= self._cache_ttl_s:
                 self._cache.move_to_end(key)
-                return hit[1]
+                res = hit[1]
+                if res is None:
+                    return None
+                if res[0] > max(9.0, 2.6 * euclid + 3.0):
+                    bfs_chk = grid_bfs_path_length(grid, start_xy, goal_xy, min_clearance=min_clearance * 0.65)
+                    if bfs_chk is None:
+                        return None
+                return res
             if self._make_plan_fn is not None and key not in self._inflight and len(self._inflight) < 4:
                 self._inflight.add(key)
                 self._pool.submit(self._run_async, key, start_xy, goal_xy, now)
@@ -84,12 +92,11 @@ class BoundedNavfnValidator:
         bfs = grid_bfs_path_length(grid, start_xy, goal_xy, min_clearance=min_clearance * 0.65)
         if bfs is not None:
             return bfs
-        # Allow unknown-space direct estimate only if straight Euclidean is reasonable and goal not occupied.
-        if not grid.is_occupied_xy(*goal_xy):
-            d = math.hypot(goal_xy[0] - start_xy[0], goal_xy[1] - start_xy[1])
-            h = math.atan2(goal_xy[1] - start_xy[1], goal_xy[0] - start_xy[0])
-            if 0.25 <= d <= 18.0:
-                return d, h
+        # Allow short unobstructed unknown-space direct estimate only if straight LOS avoids occupied walls.
+        if 0.25 <= euclid <= 6.0 and not grid.is_occupied_xy(*goal_xy):
+            if grid.line_of_sight_clear(start_xy, goal_xy, allow_unknown=True):
+                h = math.atan2(goal_xy[1] - start_xy[1], goal_xy[0] - start_xy[0])
+                return euclid, h
         return None
 
     def _run_async(
@@ -260,7 +267,10 @@ class SlimScheduler:
                         ep.geom.center_xy[0] - 0.65 * ep.geom.normal_xy[0],
                         ep.geom.center_xy[1] - 0.65 * ep.geom.normal_xy[1],
                     )
-                if not self.is_blocked(back_xy, blocked_zones, now):
+                near_excl = exclude_near_xy is not None and math.hypot(
+                    back_xy[0] - exclude_near_xy[0], back_xy[1] - exclude_near_xy[1]
+                ) < 0.75
+                if not near_excl and not self.is_blocked(back_xy, blocked_zones, now):
                     eval_res = self.validator.evaluate(grid, robot_xy, back_xy, self.cfg.robot_radius, now)
                     if eval_res is not None:
                         plen, ihead = eval_res
@@ -293,6 +303,10 @@ class SlimScheduler:
         best_fb: Optional[ActionCandidate] = None
         for fr in global_frontiers:
             if math.hypot(fr.viewpoint_xy[0] - robot_xy[0], fr.viewpoint_xy[1] - robot_xy[1]) < 0.68:
+                continue
+            if exclude_near_xy is not None and math.hypot(
+                fr.viewpoint_xy[0] - exclude_near_xy[0], fr.viewpoint_xy[1] - exclude_near_xy[1]
+            ) < 0.75:
                 continue
             if self.is_blocked(fr.viewpoint_xy, blocked_zones, now):
                 continue
@@ -330,10 +344,20 @@ class SlimScheduler:
         exclude_near_xy: Optional[Tuple[float, float]] = None,
         allow_defer: bool = True,
     ) -> Optional[ActionCandidate]:
-        goal_xy = portal.entry_goal_xy(margin=0.90)
-        if not grid.is_free_xy(*goal_xy) or grid.clearance_at_xy(*goal_xy) < 0.42:
-            goal_xy = portal.entry_goal_xy(margin=0.65)
-        if grid.clearance_at_xy(*goal_xy) < 0.36:
+        goal_xy = None
+        for margin in (0.90, 0.65):
+            cand_xy = portal.entry_goal_xy(margin=margin)
+            if grid.is_occupied_xy(*cand_xy):
+                continue
+            if not grid.line_of_sight_clear(portal.geom.center_xy, cand_xy, allow_unknown=True):
+                continue
+            if grid.clearance_at_xy(*cand_xy) < (0.42 if margin > 0.75 else 0.36):
+                continue
+            if margin > 0.75 and not grid.is_free_xy(*cand_xy):
+                continue
+            goal_xy = cand_xy
+            break
+        if goal_xy is None:
             return None
         if math.hypot(goal_xy[0] - robot_xy[0], goal_xy[1] - robot_xy[1]) < 0.72:
             portal.crossed = True

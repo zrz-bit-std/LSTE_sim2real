@@ -51,6 +51,14 @@ def rot_matrix_from_quat(x: float, y: float, z: float, w: float) -> np.ndarray:
     )
 
 
+def optical_heading(x: float, y: float, z: float, w: float) -> Optional[float]:
+    """Horizontal bearing of camera optical +Z. Optical +X points image-right."""
+    forward = rot_matrix_from_quat(x, y, z, w)[:, 2]
+    if math.hypot(forward[0], forward[1]) < 1e-6:
+        return None
+    return math.atan2(forward[1], forward[0])
+
+
 class MapGrid:
     """Compact wrapper around a 2D OccupancyGrid snapshot."""
 
@@ -150,12 +158,15 @@ class MapGrid:
         p0: Tuple[float, float],
         p1: Tuple[float, float],
         allow_unknown: bool = False,
+        end_margin_m: float = 0.0,
     ) -> bool:
         """Check whether the segment p0->p1 avoids occupied cells (and optionally unknown)."""
         dist = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
         steps = max(2, int(math.ceil(dist / (0.5 * self.resolution))))
         for i in range(1, steps):
             t = i / float(steps)
+            if end_margin_m > 0.0 and (1.0 - t) * dist <= end_margin_m:
+                break
             x = p0[0] + t * (p1[0] - p0[0])
             y = p0[1] + t * (p1[1] - p0[1])
             r, c = self.world_to_cell(x, y)
@@ -264,7 +275,7 @@ def grid_bfs_path_length(
     start_xy: Tuple[float, float],
     goal_xy: Tuple[float, float],
     min_clearance: float = 0.30,
-    max_expansions: int = 8000,
+    max_expansions: int = 32000,
 ) -> Optional[Tuple[float, float]]:
     """Fast fallback grid path estimator returning (path_length_m, initial_heading_rad)."""
     sr, sc = grid.world_to_cell(*start_xy)

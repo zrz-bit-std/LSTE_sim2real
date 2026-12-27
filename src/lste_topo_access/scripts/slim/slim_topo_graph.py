@@ -297,8 +297,11 @@ class TopoGraph:
                 robot_xy[1] - portal.geom.center_xy[1],
             )
             depth = portal.signed_depth(robot_xy)
-            prev_depth = self._portal_last_side.get(portal.portal_id, depth)
-            self._portal_last_side[portal.portal_id] = depth
+            if portal.portal_id not in self._portal_last_side:
+                self._portal_last_side[portal.portal_id] = depth
+            prev_depth = self._portal_last_side[portal.portal_id]
+            if depth <= -0.35 or depth >= 0.25:
+                self._portal_last_side[portal.portal_id] = depth
 
             if dist_c > max(1.35, portal.geom.width_m * 0.75):
                 continue
@@ -580,6 +583,15 @@ class TopoGraph:
             self.current_place_id = portal.dst_place_id
             if portal.dst_place_id not in self.dfs_stack:
                 self.dfs_stack.append(portal.dst_place_id)
+
+    def mark_backtrack_arrived(self, target_place_id: Optional[int]) -> None:
+        if target_place_id is None or target_place_id not in self.places:
+            return
+        self.current_place_id = target_place_id
+        while len(self.dfs_stack) > 1 and self.dfs_stack[-1] != target_place_id:
+            self.dfs_stack.pop()
+        if not self.dfs_stack or self.dfs_stack[-1] != target_place_id:
+            self.dfs_stack.append(target_place_id)
 
     def unfreeze_nearest_deferred(self, robot_xy: Tuple[float, float], now: float) -> Optional[PortalEdge]:
         """D07 recovery in 8 lines: unfreeze nearest deferred portal when all preferred options are spent."""

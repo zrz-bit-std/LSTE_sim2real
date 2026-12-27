@@ -35,7 +35,7 @@ gp_angle_bins: 120
 gp_length_scale: 0.14
 portal_width_min_m: 0.65
 portal_width_max_m: 2.80
-portal_match_radius_m: 0.70
+portal_match_radius_m: 1.15
 frontier_min_gap_m: 0.65
 room_view_core_deg: 50.0
 room_turn_defer_deg: 60.0
