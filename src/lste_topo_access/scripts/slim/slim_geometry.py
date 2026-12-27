@@ -178,6 +178,16 @@ class MapGrid:
                 return False
         return True
 
+    def clear_segment(self, origin, goal, margin: float) -> bool:
+        """Test the full centreline against known free cells and obstacle clearance."""
+        dx, dy = goal[0] - origin[0], goal[1] - origin[1]
+        steps = max(1, math.ceil(2.0 * math.hypot(dx, dy) / self.resolution))
+        for k in range(steps + 1):
+            x, y = origin[0] + dx * k / steps, origin[1] + dy * k / steps
+            if not self.is_free_xy(x, y) or self.clearance_at_xy(x, y) < margin:
+                return False
+        return True
+
     def raycast(
         self,
         origin: Tuple[float, float],

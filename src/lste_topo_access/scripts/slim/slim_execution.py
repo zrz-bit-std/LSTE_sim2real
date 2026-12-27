@@ -98,7 +98,7 @@ class SlimExecutionController:
     def should_prefetch(self, robot_xy: Tuple[float, float]) -> bool:
         if self.active is None:
             return False
-        if self.active.candidate.tier == 1:
+        if self.active.candidate.tier == 1 or self.active.candidate.kind in ("side_probe", "probe_return"):
             return False
         return self.remaining_distance(robot_xy) <= self.cfg.prefetch_lookahead_m
 

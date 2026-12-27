@@ -305,7 +305,11 @@ class TargetTracker:
         ) >= 0.04:
             self.rays_odom.append(RayObservation(origin_o, dir_o, best_det.score, det_stamp))
             if len(self.rays_odom) > 8:
-                self.rays_odom = self.rays_odom[-8:]
+                # Keep the baseline endpoints while thinning densely sampled views.
+                def span(i):
+                    a, b = self.rays_odom[i - 1].origin_xy, self.rays_odom[i + 1].origin_xy
+                    return math.hypot(a[0] - b[0], a[1] - b[1])
+                del self.rays_odom[min(range(1, len(self.rays_odom) - 1), key=span)]
 
         # B4: Attempt natural along-route triangulation on every fresh ray.
         est = estimate_target_point(
@@ -495,30 +499,29 @@ class TargetTracker:
             return []
         if self.last_bearing_map is None:
             return []
-        # Only ride existing exploration route if it moves roughly toward the target (keeps it in FOV) AND builds lateral baseline.
-        if (
-            active_route_heading is not None
-            and active_route_rem_m >= 0.45
-            and math.radians(15.0) <= abs(angle_delta(active_route_heading, self.last_bearing_map)) <= math.radians(45.0)
-        ):
-            return []
+        # A route's initial tangent cannot establish current target visibility.
+        # Commit to a short oblique view instead of letting a stale tangent veto it.
         if self.parallax_attempts >= 8:
             return []
-
+        bearing = self.last_bearing_map
+        side = 1.0 if angle_delta(robot_yaw, bearing) >= 0 else -1.0
+        if len(self.rays_odom) >= 2:
+            a, b = self.rays_odom[0], self.rays_odom[-1]
+            dx, dy = b.origin_xy[0] - a.origin_xy[0], b.origin_xy[1] - a.origin_xy[1]
+            lateral = dy * b.direction_xy[0] - dx * b.direction_xy[1]
+            if abs(lateral) >= self.cfg.parallax_min_baseline_m / 2:
+                side = math.copysign(1.0, lateral)
         proposals: List[TargetProposal] = []
-        # Oblique approach (+-22 deg) builds parallax while closing distance; +-45 deg & straight 0 deg as fallbacks.
-        for deg_off in (22.0, -22.0, 0.0, 42.0, -42.0):
-            ang = wrap_angle(self.last_bearing_map + math.radians(deg_off))
+        # Stay inside the camera cone and avoid occluded viewpoints across furniture.
+        offset = math.radians(min(22.0, self.cfg.room_view_core_deg * 0.4))
+        margin = self.cfg.robot_radius + self.cfg.min_obstacle_dist
+        for delta in (side * offset, -side * offset, 0.0):
+            ang = wrap_angle(bearing + delta)
             for step in (1.50, 1.05, 0.75):
-                gx = robot_xy[0] + step * math.cos(ang)
-                gy = robot_xy[1] + step * math.sin(ang)
-                if grid.is_free_xy(gx, gy) and grid.clearance_at_xy(gx, gy) >= self.cfg.robot_radius + 0.12:
-                    proposals.append(
-                        TargetProposal("target_parallax", (gx, gy), self.last_bearing_map, self.track_id)
-                    )
+                xy = (robot_xy[0] + step * math.cos(ang), robot_xy[1] + step * math.sin(ang))
+                if grid.clear_segment(robot_xy, xy, margin):
+                    proposals.append(TargetProposal("target_parallax", xy, bearing, self.track_id))
                     break
-            if len(proposals) >= 3:
-                break
         return proposals
 
 

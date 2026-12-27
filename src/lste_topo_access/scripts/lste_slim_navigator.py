@@ -267,6 +267,7 @@ class SlimNavigatorNode:
         return ps
 
     def _dispatch_to_move_base(self, seq_id: int, cand: ActionCandidate, map_epoch: int) -> None:
+        self.scheduler.through_heading = cand.through_heading
         ps = self._make_pose_stamped(cand.goal_xy, cand.goal_yaw)
         cmd = PersistentGoalCommand()
         cmd.transaction_id = int(seq_id)
@@ -359,9 +360,11 @@ class SlimNavigatorNode:
             self._publish_motion_intent(rx, ry, ryaw, now, done=True)
             return
 
+        refreshed = False
         # 3. Periodic GP + Streaming Place-Portal topology refresh (~5 Hz).
         if (now - self._last_topo_update) >= 0.20:
             self._last_topo_update = now
+            refreshed = True
             gp_props = []
             if scan is not None:
                 scan_pose = self._lookup_pose("map", scan.header.frame_id or "base_footprint")
@@ -405,18 +408,30 @@ class SlimNavigatorNode:
         )
         if (
             self.executor.active is not None
-            and self.executor.active.candidate.tier > 1
             and wants_target_preempt
+            and (self.executor.active.candidate.tier > 1 or (
+                self.executor.active.candidate.kind == "target_parallax"
+                and self.tracker.estimate_map_xy is not None
+                and not self.tracker.is_within_observe_ring((rx, ry))
+            ))
         ):
             act_h = self.executor.active.candidate.initial_heading_rad
             act_rem = self.executor.remaining_distance((rx, ry))
             cand = self.scheduler.choose_action(
                 grid, self.topo, self.tracker, (rx, ry), ryaw,
                 self.executor.blocked_zones, now,
-                active_heading=act_h, active_rem_m=act_rem,
+                active_heading=act_h, active_rem_m=act_rem, target_only=True,
             )
             if cand is not None and cand.tier == 1:
                 self.executor.dispatch(cand, (rx, ry), ryaw, grid.epoch, now)
+                self.scheduler.clear_prefetch()
+
+        if refreshed and self.executor.active is not None and active_track is None:
+            active = self.executor.active.candidate
+            probe = self.scheduler.side_probe(grid, self.topo, (rx, ry), ryaw, active,
+                                              self.executor.blocked_zones, now)
+            if probe is not None:
+                self.executor.dispatch(probe, (rx, ry), ryaw, grid.epoch, now)
                 self.scheduler.clear_prefetch()
 
         # B1/B2 prefetch & seamless hot-handoff before TEB terminal braking.
@@ -445,6 +460,14 @@ class SlimNavigatorNode:
                 elif self.executor.active.candidate.kind == "target_parallax":
                     self.tracker.parallax_attempts += 1
                     self.executor.clear_active()
+                elif self.executor.active.candidate.kind == "side_probe":
+                    probe = self.executor.active.candidate
+                    self.executor.clear_active()
+                    if not wants_target_preempt:
+                        back = self.scheduler.return_from_probe(
+                            grid, self.topo, (rx, ry), probe, self.executor.blocked_zones, now)
+                        if back is not None:
+                            self.executor.dispatch(back, (rx, ry), ryaw, grid.epoch, now)
                 else:
                     if self.executor.active.candidate.kind == "portal_expand":
                         self.topo.mark_portal_arrived(self.executor.active.candidate.portal_id, (rx, ry), now)
@@ -521,6 +544,10 @@ class SlimNavigatorNode:
         self.pub_motion_intent.publish(String(data=json.dumps(payload)))
 
     def spin(self) -> None:
+        # Wait once for actionlib, otherwise the first goal can be lost before
+        # move_base subscribes and only reach the planner on watchdog recovery.
+        if not self.move_base_client.wait_for_server():
+            return
         rate = rospy.Rate(20.0)
         while not rospy.is_shutdown():
             try:

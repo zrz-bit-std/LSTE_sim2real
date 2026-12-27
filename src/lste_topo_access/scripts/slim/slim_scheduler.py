@@ -15,7 +15,8 @@ import threading
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from .slim_config import SlimConfig
-from .slim_geometry import MapGrid, angle_delta, grid_bfs_path_length
+from .slim_geometry import MapGrid, angle_delta, grid_bfs_path_length, wrap_angle
+from .slim_gp_portals import measure_portal_cross_section
 from .slim_target_tracker import TargetTracker
 from .slim_topo_graph import PortalEdge, TopoGraph
 
@@ -33,6 +34,8 @@ class ActionCandidate:
     place_id: Optional[int] = None
     track_id: int = 0
     candidate_id: str = ""
+    junction: Optional[Tuple[float, float]] = None
+    through_heading: Optional[float] = None
 
 
 class BoundedNavfnValidator:
@@ -88,6 +91,10 @@ class BoundedNavfnValidator:
                 self._inflight.add(key)
                 self._pool.submit(self._run_async, key, start_xy, goal_xy, now)
 
+        # A known clear line needs no grid search while the asynchronous plan is pending.
+        if grid.clear_segment(start_xy, goal_xy, min_clearance):
+            return euclid, math.atan2(goal_xy[1] - start_xy[1], goal_xy[0] - start_xy[0])
+
         # Non-blocking fast grid BFS fallback while Navfn worker is running or offline.
         bfs = grid_bfs_path_length(grid, start_xy, goal_xy, min_clearance=min_clearance * 0.65)
         if bfs is not None:
@@ -133,6 +140,7 @@ class SlimScheduler:
         self.prefetched: Optional[ActionCandidate] = None
         self.prefetched_at: float = 0.0
         self.prefetched_map_epoch: int = -1
+        self.through_heading: Optional[float] = None
 
     def clear_prefetch(self) -> None:
         self.prefetched = None
@@ -148,6 +156,169 @@ class SlimScheduler:
             for bxy, exp in blocked_zones
         )
 
+    def _direct(self, grid, start, goal, yaw, kind, blocked, now, **extra):
+        margin = self.cfg.robot_radius + self.cfg.min_obstacle_dist
+        if self.is_blocked(goal, blocked, now) or not grid.clear_segment(start, goal, margin):
+            return None
+        dx, dy = goal[0] - start[0], goal[1] - start[1]
+        length = math.hypot(dx, dy)
+        if length < self.cfg.xy_goal_tolerance + self.cfg.robot_radius:
+            return None
+        plan = self.validator.evaluate(grid, start, goal, margin, now)
+        if plan is None or plan[0] > length + self.cfg.planning_clearance:
+            return None
+        return ActionCandidate(2, kind, goal, yaw, length, math.atan2(dy, dx), 1.0, **extra)
+
+    def corridor_action(self, grid, topo, xy, yaw, blocked, now, exclude):
+        """Prefer an open, unvisited continuation in a locally bounded passage."""
+        width = self.cfg.portal_width_max_m
+        margin = self.cfg.planning_clearance
+        anchor = yaw if self.through_heading is None else self.through_heading
+        # Determine the axis from the robot's own pose, including rotated starts.
+        # Require opposing wall support, so a free ray across a room cannot claim a corridor.
+        def point(theta, d):
+            return xy[0] + d * math.cos(theta), xy[1] + d * math.sin(theta)
+
+        def fresh(p):
+            if exclude and math.dist(p, exclude) < self.cfg.prefetch_lookahead_m:
+                return False
+            return not any(math.dist(p, v) < self.cfg.portal_match_radius_m for v in topo.visited_xy)
+
+        options = []
+        for offset in (0., math.pi/2, -math.pi/2):
+            h = wrap_angle(anchor + offset)
+            reach, hit = grid.raycast(xy, h, 2 * width)
+            # Missing scan returns can split a passable corridor down the middle.
+            # Inspect nearby bearings without crossing unknown cells or changing the axis.
+            lanes = [(h, reach)]
+            if hit == "unknown":
+                spread = math.atan2(margin, 2 * width)
+                for step in (1, -1, 2, -2):
+                    bearing = h + step * spread
+                    lanes.append((bearing, grid.raycast(xy, bearing, 2 * width)[0]))
+                lanes.sort(key=lambda item: -item[1])
+            if lanes[0][1] - margin < self.cfg.prefetch_lookahead_m:
+                continue
+            centered = None
+            # Follow a supported axis through a gap in one or both walls. The
+            # next segment must still be free and point into unvisited space.
+            continuing = not offset and self.through_heading is not None
+            for d in (0., self.cfg.prefetch_lookahead_m, width, 1.5 * width):
+                if d >= lanes[0][1]:
+                    break
+                p = point(h, d)
+                left, ls = grid.raycast(p, h + math.pi/2, width)
+                right, rs = grid.raycast(p, h - math.pi/2, width)
+                if ls == rs == "occupied" and 2 * margin <= left + right <= width + 2 * margin:
+                    centered = (left - right) / 2
+                    break
+            if centered is None:
+                if not continuing:
+                    continue
+                # Bridge an opening only while a bounded passage remains in view.
+                for d in (width / 2, width, 1.5 * width, 2 * width):
+                    p = point(h, -d)
+                    left, ls = grid.raycast(p, h + math.pi/2, width)
+                    right, rs = grid.raycast(p, h - math.pi/2, width)
+                    if ls == rs == "occupied" and 2 * margin <= left + right <= width + 2 * margin:
+                        break
+                else:
+                    continue
+                centered = 0.
+            for bearing, free in lanes:
+                reach = free - margin
+                if reach < self.cfg.prefetch_lookahead_m:
+                    continue
+                for dist in (reach, min(reach, width), min(reach, width / 2)):
+                    x, y = point(bearing, dist)
+                    drift = max(-margin, min(margin, centered)) if bearing == h else 0.
+                    goal = (x - drift * math.sin(h), y + drift * math.cos(h))
+                    if not fresh(goal):
+                        continue
+                    cand = self._direct(grid, xy, goal, h, "corridor_advance", blocked, now,
+                                        through_heading=h)
+                    if cand is not None:
+                        if not offset:
+                            return cand
+                        # Break ties by expanding away from the already covered path,
+                        # independent of world axes and of the left/right iteration order.
+                        spread = sum(math.dist(goal, p) for p in topo.visited_xy)
+                        options.append((topo.semantic_field_score(goal), spread, dist, cand))
+                        break
+                else:
+                    continue
+                break
+        return max(options, key=lambda v: v[:-1])[-1] if options else None
+
+    def side_probe(self, grid, topo, xy, yaw, active, blocked, now):
+        """While passing a bounded side opening, inspect just beyond its throat."""
+        axis = active.through_heading
+        if active.kind != "corridor_advance" or axis is None:
+            return None
+        if abs(angle_delta(yaw, axis)) > math.radians(self.cfg.pre_align_exit_deg):
+            return None
+        width = self.cfg.portal_width_max_m
+        # Only leave a through-route if it actually continues beyond this opening.
+        forward, hit = grid.raycast(xy, axis, 2 * width)
+        if hit == "unknown" and grid.clear_segment(xy, active.goal_xy,
+                                                    self.cfg.robot_radius + self.cfg.min_obstacle_dist):
+            # A neighboring lane may already be carrying us past a missing scan stripe.
+            dx, dy = active.goal_xy[0] - xy[0], active.goal_xy[1] - xy[1]
+            forward = max(forward, dx * math.cos(axis) + dy * math.sin(axis))
+        if forward < self.cfg.prefetch_lookahead_m:
+            return None
+        probes = []
+        for side in (math.pi/2, -math.pi/2):
+            angle = wrap_angle(axis + side)
+            geom = measure_portal_cross_section(grid, xy, angle, self.cfg.portal_width_min_m,
+                                                width, max_depth=width / 2)
+            if geom is None:
+                continue
+            cx, cy = geom.center_xy
+            nx, ny = geom.normal_xy
+            if any((p.deferred or p.blocked_until > now or p.crossed)
+                   and math.dist(p.geom.center_xy, geom.center_xy) < self.cfg.portal_match_radius_m
+                   and abs(angle_delta(p.geom.heading_world, angle)) < math.radians(self.cfg.room_view_core_deg)
+                   for p in topo.portals.values()):
+                continue
+            along = (cx - xy[0]) * math.cos(axis) + (cy - xy[1]) * math.sin(axis)
+            if abs(along) > geom.width_m / 2 - self.cfg.robot_radius:
+                continue
+            # An elbow has no continuing lane beyond the far jamb.
+            if forward < along + geom.width_m / 2 + self.cfg.prefetch_lookahead_m:
+                continue
+            # A pocket needs room for the footprint beyond the opening.
+            # Skip recently inspected destinations, never mark them fully explored.
+            for depth in (self.cfg.prefetch_lookahead_m + self.cfg.xy_goal_tolerance,
+                          self.cfg.prefetch_lookahead_m):
+                pt = (cx + depth * nx, cy + depth * ny)
+                if any(math.dist(pt, v) < self.cfg.portal_match_radius_m for v in topo.visited_xy):
+                    break
+                if grid.clearance_at_xy(*pt) < self.cfg.planning_clearance:
+                    continue
+                # Rejoin on the forward side of the opening, not behind the
+                # incoming route. Leave space past the jamb for the next turn.
+                shift = along + max(0., geom.width_m / 2 - self.cfg.planning_clearance)
+                junction = (xy[0] + shift * math.cos(axis) - self.cfg.robot_radius * nx,
+                            xy[1] + shift * math.sin(axis) - self.cfg.robot_radius * ny)
+                if not grid.clear_segment(pt, junction, self.cfg.planning_clearance):
+                    junction = xy
+                cand = self._direct(grid, xy, pt, angle, "side_probe", blocked, now,
+                                    junction=junction, through_heading=axis)
+                if cand is not None:
+                    probes.append((topo.semantic_field_score(pt), cand))
+                    break
+        return max(probes, key=lambda e: e[0])[1] if probes else None
+
+    def return_from_probe(self, grid, topo, xy, probe, blocked, now):
+        # Retain a promising room if there is still useful local work inside it.
+        place = topo.places.get(topo.current_place_id)
+        if place and place.semantic_score > 0.5 and topo.current_frontiers:
+            self.through_heading = None
+            return None
+        return self._direct(grid, xy, probe.junction, probe.through_heading, "probe_return",
+                            blocked, now, through_heading=probe.through_heading)
+
     def choose_action(
         self,
         grid: MapGrid,
@@ -160,6 +331,7 @@ class SlimScheduler:
         active_heading: Optional[float] = None,
         active_rem_m: float = 0.0,
         exclude_near_xy: Optional[Tuple[float, float]] = None,
+        target_only: bool = False,
     ) -> Optional[ActionCandidate]:
         """Select highest-priority reachable candidate across Tiers 1 -> 2 -> 3."""
         # --- TIER 1: Target Hypothesis (Approach or On-Demand Parallax) ---
@@ -175,6 +347,10 @@ class SlimScheduler:
             if eval_res is None:
                 continue
             plen, ihead = eval_res
+            if tp.kind == "target_parallax":
+                direct = math.hypot(tp.goal_xy[0] - robot_xy[0], tp.goal_xy[1] - robot_xy[1])
+                if plen > direct + self.cfg.xy_goal_tolerance:
+                    continue
             return ActionCandidate(
                 tier=1,
                 kind=tp.kind,
@@ -187,10 +363,14 @@ class SlimScheduler:
                 candidate_id=f"t{tp.track_id}_{tp.kind}_{idx}",
             )
 
-        # --- TIER 2: Current Active Non-Negative Place (Local Frontiers & Inner Child Portals) ---
+        if target_only:
+            return None
+
+        # --- TIER 2: Evaluate child entrances before advancing across a junction. ---
         cur_place = topo.places.get(topo.current_place_id)
-        if cur_place is not None and not cur_place.exhausted and not cur_place.deferred:
-            tier2_cands: List[ActionCandidate] = []
+        explore_local = cur_place is not None and not cur_place.exhausted and not cur_place.deferred
+        tier2_cands: List[ActionCandidate] = []
+        if explore_local:
             # 2a. Inner uncrossed child portals belonging to current Place (preserves env06 B2->B3).
             for portal in topo.uncrossed_portals(now, include_deferred=False):
                 if portal.src_place_id != cur_place.place_id:
@@ -203,6 +383,23 @@ class SlimScheduler:
                 if cand is not None:
                     tier2_cands.append(cand)
 
+        # Preserve positive child evidence and deferred side turns. Otherwise
+        # prefer an open continuation to a nearby fragment behind the robot.
+        # While resuming a pass, use the same evidence level as for remaining
+        # inside a room. Weak peeks still participate in normal local scoring.
+        threshold = 0.5 if self.through_heading is not None else 0.
+        positive = [c for c in tier2_cands
+                    if topo.portals[c.portal_id].peek_score > threshold
+                    and all(math.dist(c.goal_xy, p) >= self.cfg.portal_match_radius_m
+                            for p in topo.visited_xy)]
+        if positive:
+            return max(positive, key=lambda c: c.utility)
+        through = self.corridor_action(grid, topo, robot_xy, robot_yaw, blocked_zones, now,
+                                       exclude_near_xy)
+        if through is not None:
+            return through
+
+        if explore_local:
             # 2b. Local unknown frontiers inside current Place (smooth greedy nearest + heading).
             for fr in topo.current_frontiers:
                 if math.hypot(fr.viewpoint_xy[0] - robot_xy[0], fr.viewpoint_xy[1] - robot_xy[1]) < 0.68:

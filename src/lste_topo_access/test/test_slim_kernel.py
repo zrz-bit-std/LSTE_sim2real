@@ -440,5 +440,150 @@ class TestTargetTrackerAndSafetyMux(unittest.TestCase):
         self.assertFalse(exe.can_hot_handoff(grid3, (1.3, 2.0), 0.0, c2))
 
 
+class TestRouteContinuity(unittest.TestCase):
+    def setUp(self):
+        self.cfg = load_slim_config(os.path.join(_REPO_ROOT, "scripts/config/slim_defaults.yaml"))
+        self.topo = TopoGraph(self.cfg)
+        self.scheduler = SlimScheduler(self.cfg)
+        self.addCleanup(self.scheduler.validator.shutdown)
+        self.tracker = TargetTracker(self.cfg)
+
+    def test_split_scan_in_rotated_corridor(self):
+        cells = np.zeros((150, 150), dtype=np.int8)
+        cells[[65, 84], :] = 100
+        cells[75, 86:] = -1
+        for k in range(4):
+            grid = MapGrid(np.rot90(cells, k), .10, 0., 0.)
+            # np.rot90 rotates in array coordinates with increasing row = +y.
+            yaw = -k * math.pi / 2
+            xy = (7.5 - .05 * math.sin(yaw), 7.5 + .05 * math.cos(yaw))
+            self.assertEqual(grid.raycast(xy, yaw, 5.)[1], "unknown")
+            chosen = self.scheduler.choose_action(grid, self.topo, self.tracker, xy, yaw, [], 1.)
+            self.assertEqual(chosen.kind, "corridor_advance")
+            self.assertTrue(grid.clear_segment(xy, chosen.goal_xy,
+                                               self.cfg.robot_radius + self.cfg.min_obstacle_dist))
+            self.assertGreater(math.cos(chosen.initial_heading_rad - yaw), .95)
+            self.assertGreater(chosen.path_length_m, 2.)
+
+    def test_no_unobserved_shortcut_or_blind_forward_step(self):
+        for obstacle in (-1, 100):
+            cells = np.zeros((80, 80), dtype=np.int8)
+            cells[[30, 49], :] = 100
+            cells[:, 50:] = obstacle
+            grid = MapGrid(cells, .1, 0., 0.)
+            self.assertFalse(grid.clear_segment((4., 4.), (6., 4.), .35))
+            self.assertIsNone(self.scheduler.corridor_action(grid, self.topo, (4., 4.), 0., [], 1., None))
+
+    def test_both_sides_probe_return_and_no_repeat(self):
+        base = np.full((120, 120), 100, dtype=np.int8)
+        base[51:69, 5:115] = 0
+        base[69:71, 52:68] = 0
+        base[71:99, 40:80] = 0
+        for cells in (base, base[::-1]):
+            grid = MapGrid(cells, .1, 0., 0.)
+            topo = TopoGraph(self.cfg)
+            origin = (6., 6.)
+            route = self.scheduler.corridor_action(grid, topo, origin, 0., [], 1., None)
+            self.assertIsNotNone(route)
+            probe = self.scheduler.side_probe(grid, topo, origin, 0., route, [], 1.)
+            self.assertEqual(probe.kind, "side_probe")
+            self.assertGreater(abs(probe.goal_xy[1] - 6.), 1.6)
+            topo.visited_xy.append(probe.goal_xy)
+            back = self.scheduler.return_from_probe(grid, topo, probe.goal_xy, probe, [], 2.)
+            self.assertGreater(back.goal_xy[0], origin[0])
+            self.assertTrue(grid.clear_segment(probe.goal_xy, back.goal_xy, self.cfg.planning_clearance))
+            self.assertEqual(back.through_heading, route.through_heading)
+            self.assertIsNone(self.scheduler.side_probe(grid, topo, origin, 0., route, [], 3.))
+            self.assertIsNone(self.scheduler.return_from_probe(grid, topo, probe.goal_xy, probe,
+                                                               [(back.goal_xy, 10.)], 3.))
+
+    def test_side_opening_uses_clear_active_lane_across_missing_returns(self):
+        cells = np.full((120, 120), 100, dtype=np.int8)
+        cells[51:69, 5:115] = 0
+        cells[69:71, 52:68] = 0
+        cells[71:99, 40:80] = 0
+        cells[60, 73:] = -1
+        grid = MapGrid(cells, .1, 0., 0.)
+        origin = (6., 6.05)
+        active = ActionCandidate(2, "corridor_advance", (10., 6.45), 0., 4., .1, 1., through_heading=0.)
+        self.assertIsNotNone(self.scheduler.side_probe(grid, self.topo, origin, 0., active, [], 1.))
+        cells[51:69, 74] = 100
+        blocked = MapGrid(cells, .1, 0., 0.)
+        self.assertIsNone(self.scheduler.side_probe(blocked, self.topo, origin, 0., active, [], 1.))
+
+    def test_elbow_turns_without_returning_to_the_corner(self):
+        data = np.full((110, 110), 100, dtype=np.int8)
+        data[30:50, 5:80] = 0
+        data[40:105, 60:80] = 0
+        grid = MapGrid(data, .1, 0., 0.)
+        active = self.scheduler.corridor_action(grid, self.topo, (3.,4.), 0., [], 1., None)
+        self.scheduler.through_heading = active.through_heading
+        self.assertIsNone(self.scheduler.side_probe(grid, self.topo, (6.35,4.), 0., active, [], 2.))
+        turn = self.scheduler.corridor_action(grid, self.topo, (7.2,4.), 0., [], 3., None)
+        self.assertAlmostEqual(turn.through_heading, math.pi/2)
+        self.assertGreater(turn.goal_xy[1], 7.)
+
+    def test_equal_branches_favor_less_covered_side_and_mirror(self):
+        cells = np.full((140, 140), 100, dtype=np.int8)
+        cells[0:70, 60:80] = 0
+        cells[60:80, :] = 0
+        grid = MapGrid(cells, .1, 0., 0.)
+        for sign in (1, -1):
+            self.topo.visited_xy = [(7.-sign*k, 2.) for k in range(6)] + [(7.,5.)]
+            choice = self.scheduler.corridor_action(grid, self.topo, (7.,7.), math.pi/2, [], 1., None)
+            self.assertGreater((choice.goal_xy[0] - 7.) * sign, 1.)
+
+    def test_positive_child_does_not_steal_return_after_a_probe(self):
+        from slim.slim_gp_portals import DirectionProposal
+        grid = _make_corridor_with_side_room()
+        xy = (5.7, 6.)
+        self.topo.update(grid, xy, 0., [DirectionProposal(math.pi/2, .5, 3., .1, 8)], now=1.)
+        portal = next(iter(self.topo.portals.values()))
+        portal.peek_score = .2
+        before = self.scheduler.choose_action(grid, self.topo, self.tracker, xy, 0., [], 1.)
+        self.assertEqual(before.portal_id, portal.portal_id)
+        portal.peek_score = .8
+        self.topo.visited_xy.append(before.goal_xy)
+        self.scheduler.through_heading = 0.
+        after = self.scheduler.choose_action(grid, self.topo, self.tracker, xy, 0., [], 2.)
+        self.assertEqual(after.kind, "corridor_advance")
+        self.assertFalse(portal.crossed)
+
+    def test_oblique_target_preempts_route_without_premature_lock(self):
+        grid = MapGrid(np.zeros((100, 100), dtype=np.int8), .1, 0., 0.)
+        xy = (2., 5.)
+        tr = self.tracker
+        tr.state, tr.track_id = tr.STATE_SIGHTED, 1
+        tr.last_bearing_map, tr.last_score = 0., .26
+        tr.sight_hits = 1
+        self.assertIsNone(self.scheduler.choose_action(grid, self.topo, tr, xy, 0., [], 1., target_only=True))
+        tr.sight_hits = 2
+        cand = self.scheduler.choose_action(grid, self.topo, tr, xy, .1, [], 2.,
+                                            active_heading=math.pi/6, active_rem_m=5., target_only=True)
+        self.assertEqual(cand.kind, "target_parallax")
+        self.assertGreater(abs(cand.goal_xy[1] - xy[1]), self.cfg.parallax_min_baseline_m)
+        self.assertIsNone(tr.estimate_map_xy)
+        self.assertFalse(tr.is_done())
+        cells = grid.grid.copy()
+        cells[:, 25] = 100
+        self.assertEqual(tr.propose_goals(MapGrid(cells, .1, 0., 0.), xy, 0.), [])
+
+    def test_dense_views_retain_baseline_but_expire(self):
+        tr = self.tracker
+        det = DetectionItem("object", .3, .5, .5, .025, .025)
+        def expose(t, x):
+            origin = (x, 0.)
+            tr.ingest_frame(t, t, [det], [], None, lambda *_: (origin, (1., 0.)),
+                            lambda p: p, origin, 0.)
+        for k in range(15):
+            expose(1. + .1*k, .05*k)
+        self.assertEqual(len(tr.rays_odom), 8)
+        self.assertEqual(tr.rays_odom[0].origin_xy, (0., 0.))
+        self.assertAlmostEqual(tr.rays_odom[-1].origin_xy[0], .7)
+        self.assertIsNone(tr.estimate_map_xy)
+        expose(9., .8)
+        self.assertEqual(len(tr.rays_odom), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
